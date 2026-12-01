@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.24
+// @version      2.25
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -34,6 +34,14 @@
   const FLIP_TTL_MS = 2 * 60e3;     // listings under a wall are fetched again at least this often        // weav3r rate-limits (Cloudflare 1015): keep the calls per check low
   const TREND_TTL_MS = 24 * 3600e3; // market value trend over 7 days, from the daily item history
   const OBS_DAYS = 7;               // the opportunity log keeps a full week: weekdays and weekends differ
+  // Risk read from the 7-day log: no signal on an item before OBS_MIN opportunities or RATE_MIN_H hours of wall watched
+  const OBS_MIN = 5, RATE_MIN_H = 2;
+  const SEG_GAP_MS = 3600e3;        // two wall points further apart than this: the tab was closed, no sale counted between them
+  const WALL_DROP = 0.05, WALL_UNSTABLE = 2;  // a wall that fell by over 5% at least twice in 7 days is unstable
+  const RESELL_SLOW_H = 6;          // reselling your units at the wall would take longer than this
+  const IGNORED_H = 3;              // listings under the wall that stay this long: other flippers do not trust the wall
+  const MV_OVER = 1.05, MV_OVER_SOFT = 1.02;  // wall over market value: a risk over 105%, or over 102% when it is unstable
+  const GAP_UNUSUAL = 0.05;         // a gap this far above the usual gap of the item: a bargain, or a wall about to fall
 
   const store = {
     get: (k, d) => { try { const v = GM_getValue(k); return v === undefined ? d : v; } catch { return d; } },
@@ -239,6 +247,7 @@
     for (const [id, , mv] of due) {
       try {
         const w = { ...walls[id], wall: findWall(await bazaars(id, mv * WALL_CAP, 5), mv), t: now };
+        if (w.wall) w.h = track(w.h, now, w.wall);
         if (!w.tt || now - w.tt > TREND_TTL_MS) { try { w.trend = await trend(id); w.tt = now; } catch (e) { fail(e); } }
         walls[id] = w;
       } catch (e) { fail(e); }
@@ -275,13 +284,48 @@
     return flips;
   }
 
+  // Wall history, 7 days: segments [first seen, last seen, price, units], a new one when the price or the units change
+  function track(h = [], now, wall) {
+    h = h.filter((s) => s[1] > now - OBS_DAYS * 86400e3);
+    const s = h[h.length - 1];
+    if (s && s[2] === wall.price && s[3] === wall.qty && now - s[1] <= SEG_GAP_MS) s[1] = now;
+    else h.push([now, now, wall.price, wall.qty]);
+    return h;
+  }
+  // Drops of the wall, and units sold at the wall per hour (fewer units at the same price, tab open in between).
+  // ponytail: a wall bought out entirely changes price and is not counted as sold (it may have been taken down): rates read low
+  function wallStats(h = []) {
+    let drops = 0, worst = 0, sold = 0, ms = 0;
+    for (let i = 1; i < h.length; i++) {
+      const a = h[i - 1], b = h[i], gap = b[0] - a[1];
+      if (b[2] === a[2] && gap <= SEG_GAP_MS) { sold += Math.max(0, a[3] - b[3]); ms += b[0] - a[0]; }
+      if (b[2] < a[2] * (1 - WALL_DROP) && gap <= 86400e3) { drops++; worst = Math.min(worst, b[2] / a[2] - 1); }
+    }
+    return { drops, worst, hours: ms / 3600e3, rate: ms >= RATE_MIN_H * 3600e3 ? sold / (ms / 3600e3) : null };
+  }
+  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
+  // Opportunities of one item in the log: how many, how long they stayed listed, how far under the wall
+  function oppStats(id) {
+    const l = Object.values(store.get("obs", { opps: {} }).opps).filter((o) => o.id === id);
+    return { n: l.length, life: median(l.map((o) => o.last - o.first)), gap: median(l.map((o) => o.gap)) };
+  }
+  // Hours of the day with the most opportunities per hour actually watched (at least one hour watched)
+  function bestHours() {
+    const obs = store.get("obs", { opps: {}, cover: {} }), watched = {}, seen = {};
+    for (const [k, sec] of Object.entries(obs.cover)) if (k.length > 10) watched[+k.slice(11)] = (watched[+k.slice(11)] || 0) + sec;
+    for (const o of Object.values(obs.opps)) { const h = new Date(o.first).getHours(); seen[h] = (seen[h] || 0) + 1; }
+    return Object.keys(watched).filter((h) => watched[h] >= 3600 && seen[h]).map((h) => [h, seen[h] / (watched[h] / 3600)])
+      .sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }
+
   // Opportunity log of this device, 7 days: each listing under a wall (first and last time seen), and the time
-  // actually watched per day, so "no opportunity" and "not watching" are not mixed up
+  // actually watched per hour, so "no opportunity" and "not watching" are not mixed up
   const pad = (n) => String(n).padStart(2, "0");
   const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   function observe(flips) {
     const now = Date.now(), cut = now - OBS_DAYS * 86400e3, obs = store.get("obs", { opps: {}, cover: {} });
-    obs.cover[dayKey(now)] = (obs.cover[dayKey(now)] || 0) + pollSeconds();
+    const hour = `${dayKey(now)} ${pad(new Date(now).getHours())}`;
+    obs.cover[hour] = (obs.cover[hour] || 0) + pollSeconds();
     for (const f of flips) {
       const o = obs.opps[f.key];
       obs.opps[f.key] = o ? { ...o, last: now } : { id: f.id, p: f.price, q: f.qty, gap: 1 - f.price / f.wall, first: now, last: now };
@@ -305,6 +349,7 @@
 
   const money = (n) => (n == null ? "-" : "$" + Number(n).toLocaleString("en-US"));
   const pctText = (x) => `${(x * 100).toFixed(1)}%`;
+  const duration = (ms) => (ms < 60e3 ? "<1 min" : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${(ms / 3600e3).toFixed(1)} h`);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let panel = null, open = store.get("open", false), tab = store.get("key", "") ? store.get("tab", "watch") : "settings";
   let shareText = "", shareMsg = "";  // kept across re-renders (a poll redraws the panel)
@@ -342,16 +387,29 @@
       + ` · cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}`;
   };
   // Risks of a flip that the script can see: falling market value, a wall over the market value, a wall smaller than
-  // what you would buy (reselling, you would become the wall). Events and other flippers are not detectable.
+  // what you would buy (reselling, you would become the wall), and from the 7-day log: an unstable wall, a slow resale,
+  // listings other flippers leave alone, an unusual gap. Events are not detectable.
+  // o: the cheapest listing of the item (id, price, wall); units: all the units you would buy.
   const RISK_LABELS = { safe: "safe", neutral: "neutral", risky: "risky", very: "very risky" };
-  const riskOf = (id, units) => {
-    const w = store.get("walls", {})[id], mv = marketValues()[id], r = [];
+  const riskOf = (o, units) => {
+    const w = store.get("walls", {})[o.id], mv = marketValues()[o.id], s = wallStats(w?.h), op = oppStats(o.id), r = [], info = [];
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
-    if (mv && w?.wall && w.wall.price > mv * 1.02) r.push(`wall at ${pctText(w.wall.price / mv)} of market value`);
+    const unstable = s.drops >= WALL_UNSTABLE;
+    if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
+    if (mv && w?.wall && (w.wall.price > mv * MV_OVER || (unstable && w.wall.price > mv * MV_OVER_SOFT))) r.push(`wall at ${pctText(w.wall.price / mv)} of market value`);
     if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
+    if (s.rate != null) {
+      const t = s.rate ? units / s.rate : Infinity, txt = s.rate ? `~${duration(t * 3600e3)} to resell ${units} at the wall` : `no sale at the wall in ${s.hours.toFixed(1)} h watched`;
+      (t > RESELL_SLOW_H ? r : info).push(txt);
+    }
+    if (op.n >= OBS_MIN && op.life > IGNORED_H * 3600e3) r.push(`flippers leave it: listings under the wall last ${duration(op.life)}`);
+    if (op.n >= OBS_MIN && o.wall && 1 - o.price / o.wall - op.gap > GAP_UNUSUAL) r.push(`gap ${pctText(1 - o.price / o.wall)} vs usual ${pctText(op.gap)}`);
     const level = r.length > 1 ? "very" : r.length ? "risky" : w?.trend == null || !mv ? "neutral" : "safe";
-    const why = r.join(" · ") || (level === "safe" ? "No risk found" : "No risk found, market value trend not loaded yet");
-    return `<span class="o-risk r-${level}" title="${esc(why)}">${RISK_LABELS[level]}</span>`;
+    const why = [r.join(" · ") || (level === "safe" ? "No risk found" : "No risk found, market value trend not loaded yet"), ...info].join(" · ");
+    // contested: not a risk of loss, a listing you will often miss
+    const fast = op.n >= OBS_MIN && op.life < 2 * pollSeconds() * 1000;
+    return `<span class="o-risk r-${level}" title="${esc(why)}">${RISK_LABELS[level]}</span>${fast ? ` <span class="o-risk r-contest"
+      title="${esc(`Listings under the wall last ${duration(op.life)} (median of ${op.n} in 7 days): buy at once, other flippers are on it`)}">contested</span>` : ""}`;
   };
   // the alert: best item first, all its listings under the max (or under the wall) grouped
   const alertOf = (ids, list) => {
@@ -385,7 +443,7 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under the wall (${money(a.wall)}) · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under the wall (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
       <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text + a.margin)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
@@ -509,12 +567,12 @@
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
+      return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l)}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
-    const pending = list.length - withWall.length - thin.length;
+    const pending = list.length - withWall.length - thin.length, hours = bestHours();
     // only the walls of the opportunities shown
     const shownIds = new Set(groups.slice(0, 10).map((l) => l[0].id)), shownWalls = withWall.filter(([id]) => shownIds.has(id));
     const wallRows = shownWalls.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
@@ -528,7 +586,8 @@
         <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${shownWalls.length})</h4>
       <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No opportunity right now.</td></tr>`}</tbody></table></div>
-      ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}`;
+      ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}
+      ${hours.length ? `<p class="o-note">Best hours (7 days, opportunities per hour watched): ${hours.map(([h, n]) => `${pad(h)}:00 ${n.toFixed(1)}`).join(" · ")}</p>` : ""}`;
   }
 
   async function fillCatalog() {
@@ -703,6 +762,10 @@
 #price-watch-panel .o-risk.r-safe, #${BAR_ID} .o-risk.r-safe { color: #16a34a; }
 #price-watch-panel .o-risk.r-risky, #${BAR_ID} .o-risk.r-risky { color: #ea8a0c; }
 #price-watch-panel .o-risk.r-very, #${BAR_ID} .o-risk.r-very { color: #dc2626; }
+#price-watch-panel .o-risk.r-contest, #${BAR_ID} .o-risk.r-contest { color: #7c93ad; }
+/* a tap shows the reasons (no hover on Torn PDA) */
+#price-watch-panel .o-risk.is-shown, #${BAR_ID} .o-risk.is-shown { white-space: normal; border-radius: 8px; }
+#price-watch-panel .o-risk.is-shown::after, #${BAR_ID} .o-risk.is-shown::after { content: ": " attr(title); text-transform: none; font-weight: 400; }
 #price-watch-panel a { color: var(--o-accent); }
 #price-watch-panel a.o-best { color: inherit; text-decoration: underline; text-decoration-color: var(--o-line); text-underline-offset: 3px; }
 #price-watch-panel a.o-best:hover { text-decoration-color: currentColor; }
@@ -780,6 +843,7 @@
   new MutationObserver(ensureLauncher).observe(document.documentElement, { childList: true, subtree: true });
   ensureLauncher();
   if (open) render();  // reopen the panel if it was open on the previous page
+  document.addEventListener("click", (e) => e.target.closest?.(".o-risk")?.classList.toggle("is-shown"));
   setInterval(() => { poll(); paintBar(); }, TICK_MS);
   poll();
 })();
