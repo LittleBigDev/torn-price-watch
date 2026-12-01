@@ -24,7 +24,7 @@ The **Flipping** tab watches whole item categories (Drug, Plushie, Flower...) in
 
 - For each item, the **wall** is the cheapest bazaar listing holding at least 5 times the average stock of its 10 nearest listings (listings over 110% of market value are ignored as parked stock). A wall does not vanish in minutes: it is the price you resell against, $1 under it.
 - An item with no wall is shown as **market too thin**: no reliable resale price.
-- You get an alert when a bazaar listing is under a wall by your gap (% or $). The tab shows each opportunity with its margin per unit and in total, and the market value trend over 7 days (arrow, as on YATA).
+- You get an alert when a bazaar listing is under a wall by your gap (% or $, in **Settings**). The tab shows each opportunity with its margin per unit (in $ or in % of the purchase price, set in **Settings**, the list is sorted by it) and in total, and the market value trend over 7 days (arrow, as on YATA).
 - Walls are refreshed every 10 minutes, a few items per check. Cheapest bazaar prices come in one call for all items.
 - Each device keeps a 7-day log of the opportunities it saw (gap, how long they stayed listed) and of the time it actually watched, per day: a full week, weekdays and weekends.
 - Only one Torn tab checks at a time. The script never buys anything: you do.

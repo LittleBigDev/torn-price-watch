@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.1
+// @version      2.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -67,10 +67,13 @@
   const FLIP_MODES = [["pct", "%", "Percent under the wall"], ["delta", "$", "Dollars under the wall"]];
   const flipSettings = () => {
     const f = store.get("flip", {});
-    return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5 };
+    return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5,
+      show: f.show === "pct" ? "pct" : "delta" };
   };
   const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
   const catalogItems = () => store.get("catalog", null)?.items || [];
+  // margin per unit after reselling $1 under the wall: in $, or in % of the purchase price
+  const flipMargin = (o, f) => (f.show === "pct" ? (o.wall - 1 - o.price) / o.price : o.wall - 1 - o.price);
   const flipItems = (cats) => catalogItems().filter(([, , mv, type]) => mv > 0 && cats.includes(type));
 
   // Listings sorted by price. null = market too thin (no listing stands out from its neighbours).
@@ -319,7 +322,8 @@
     store.set("items", items.map((i) => ({ id: i.id, name: i.name, mode: i.mode, value: Number(i.value) })));
     if (POLL_CHOICES.includes(d.pollSeconds)) store.set("pollSeconds", d.pollSeconds);
     if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string") && d.flip.value > 0) {
-      store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value) });
+      store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value),
+        show: d.flip.show === "pct" ? "pct" : "delta" });
     }
     return "";
   }
@@ -419,6 +423,12 @@
       <div class="o-body${tab === "watch" ? " is-watch" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
         <h4>Check every</h4>
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
+        <h4>Flipping</h4>
+        <p class="o-note">Alert under the wall by</p>
+        <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
+          <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+        <p class="o-note">Show the margin per unit in</p>
+        <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
         <h4>API key</h4>
         <form class="o-acts" data-form="key">
           <input type="password" name="key" placeholder="Public Only API key" value="${esc(key)}" class="o-grow">
@@ -458,11 +468,11 @@
 
   function flipTab() {
     const f = flipSettings(), walls = store.get("walls", {}), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
-    const list = flipItems(f.cats), flips = store.get("flips", []).sort((a, b) => b.wall - b.price - (a.wall - a.price));
+    const list = flipItems(f.cats), flips = store.get("flips", []).sort((a, b) => flipMargin(b, f) - flipMargin(a, f));
     const opps = flips.slice(0, 10).map((o) => `<tr><td><a href="${esc(o.url)}" target="_blank">${esc(o.name)}</a><span class="o-sub">${esc(o.seller)}</span></td>
         <td class="num go">${money(o.price)}<span class="o-sub">x${o.qty}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
-        <td class="num">${money(o.wall - 1 - o.price)}<span class="o-sub">total ${money((o.wall - 1 - o.price) * o.qty)}</span></td></tr>`).join("");
+        <td class="num">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money((o.wall - 1 - o.price) * o.qty)}</span></td></tr>`).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length;
     const wallRows = withWall.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
@@ -483,9 +493,6 @@
     return `
       <h4>Categories</h4>
       <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
-      <h4>Alert under the wall by</h4>
-      <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${f.value}" step="any" min="0">
-        <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === f.mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
       <h4>Opportunities${flips.length ? ` (${flips.length})` : ""}</h4>
       <div class="o-scroll"><table><thead><tr><th>Item</th><th class="num">Price</th><th class="num">Wall</th><th class="num">Margin / unit</th></tr></thead>
         <tbody>${opps || `<tr><td colspan="4" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
@@ -517,6 +524,7 @@
     if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; shareMsg = ""; render(); }
     else if (b.dataset.fmode) { store.set("flip", { ...flipSettings(), mode: b.dataset.fmode }); render(); poll(true); }
+    else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
     else if (b.dataset.mode && b.dataset.id === "add") {
       // no re-render: it would clear what is typed in the form
       store.set("addMode", b.dataset.mode);
