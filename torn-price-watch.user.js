@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.27.5
+// @version      2.28.0
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -261,26 +261,44 @@
       let wall = walls[id]?.wall;
       // a wall computed before the market value moved, or with an older cap: unused, and recomputed first
       if (wall && wall.price > mv * WALL_CAP) { wall = null; walls[id].t = 0; store.set("walls", walls); }
-      const max = wall && Math.min(flipMax(wall.price, flip), Math.floor(mv * flip.buy / 100 + 1e-6));
-      if (!wall || !(lows[id] <= max)) continue;
-      const kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
+      // no wall (thin market, no big stack): resale $1 under the next listing above what you would buy
+      const nowall = !wall && !!walls[id] && !walls[id].wall;
+      const cap = Math.floor(mv * flip.buy / 100 + 1e-6);
+      let max = wall ? Math.min(flipMax(wall.price, flip), cap) : cap, ref = wall?.price;
+      if ((!wall && !nowall) || !(lows[id] <= max)) continue;
+      const sig = `${ref || 0}|${cap}|${flip.mode}|${flip.value}|${flip.min}`, kept = old.filter((f) => f.id === id && f.sig === sig);
       let listings;
       // same cheapest price as at the last check, fetched less than 2 min ago: same listings, no detailed call.
       // A partial buy does not change the cheapest price, hence the 2 min.
-      if (kept.length && Math.min(...kept.map((f) => f.price)) === lows[id] && now - (kept[0].at || 0) < FLIP_TTL_MS) listings = kept;
-      else {
-        try { listings = (await bazaars(id, max, 2)).map((l) => ({ ...l, at: now })); } catch (e) { fail(e); flips.push(...kept); continue; }
-        // these listings reach the wall price: if the wall is gone or half sold, recompute it first at the next check
-        const top = listings.length ? listings[listings.length - 1].price : 0;
-        if (top >= wall.price && !listings.some((l) => l.price === wall.price && l.qty * 2 >= wall.qty)) {
-          walls[id].t = 0;
-          store.set("walls", walls);
+      if (kept.length && Math.min(...kept.map((f) => f.price)) === lows[id] && now - (kept[0].at || 0) < FLIP_TTL_MS) {
+        listings = kept;
+        if (nowall) { ref = kept[0].wall; max = kept[0].max; }
+      } else {
+        try { listings = (await bazaars(id, max, wall ? 2 : 1)).map((l) => ({ ...l, at: now })); } catch (e) { fail(e); flips.push(...kept); continue; }
+        if (wall) {
+          // these listings reach the wall price: if the wall is gone or half sold, recompute it first at the next check
+          const top = listings.length ? listings[listings.length - 1].price : 0;
+          if (top >= wall.price && !listings.some((l) => l.price === wall.price && l.qty * 2 >= wall.qty)) {
+            walls[id].t = 0;
+            store.set("walls", walls);
+          }
+        } else {
+          // the next listing over max sets the resale; a cheaper max can bring a cheaper next listing: repeat until stable
+          for (;;) {
+            const next = listings.find((l) => l.price > max);
+            if (!next) { ref = null; break; }
+            ref = Math.min(next.price, Math.floor(mv * WALL_CAP));  // over the cap, the next listing is parked stock
+            const m = Math.min(flipMax(ref, flip), cap);
+            if (m >= max) break;
+            max = m;
+          }
+          if (!ref) continue;
         }
       }
       for (const l of listings) {
         // a listing must pay for the clicks: buying it, then listing it again
-        if (l.price > max || (wall.price - 1 - l.price) * l.qty < flip.min) continue;
-        const m = { ...l, url: marketSearch(id), id, name, max, min: flip.min, wall: wall.price, flip: true };
+        if (l.price > max || (ref - 1 - l.price) * l.qty < flip.min) continue;
+        const m = { ...l, url: marketSearch(id), id, name, max, sig, wall: ref, nowall, flip: true };
         flips.push(m);
         if (!seen[l.key]) fresh.push(m);
         seen[l.key] = now;
@@ -400,6 +418,7 @@
   const RISK_LABELS = { safe: "safe", neutral: "neutral", risky: "risky", very: "very risky" };
   const riskOf = (o, units) => {
     const w = store.get("walls", {})[o.id], mv = marketValues()[o.id], s = wallStats(w?.h), op = oppStats(o.id), r = [], info = [];
+    if (o.nowall) r.push("no wall: resale against the next listing only");
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
     const unstable = s.drops >= WALL_UNSTABLE;
     if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
@@ -450,7 +469,7 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under the wall (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under ${a.nowall ? "the next listing" : "the wall"} (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
       <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text + a.margin)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
@@ -582,7 +601,7 @@
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
       return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l, "<br>")}</span></td>
-        <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
+        <td class="num">${money(o.wall)}<span class="o-sub">${o.nowall ? "next listing" : arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length, hours = bestHours();
