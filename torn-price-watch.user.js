@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.14
+// @version      2.15
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -444,9 +444,9 @@
         <button class="o-tab ${tab === "flip" ? "is-on" : ""}" data-tab="flip">Flipping</button>
         <button class="o-tab ${tab === "settings" ? "is-on" : ""}" data-tab="settings">Settings</button></div>
       <div class="o-body${tab === "watch" ? " is-watch" : tab === "flip" ? " is-flip" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
-        <h4>Check every</h4>
-        <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
-        <h4>Flipping</h4>
+        <div class="o-sec"><h4>Check every</h4>
+        <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div></div>
+        <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
           <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
@@ -454,20 +454,21 @@
         <div class="o-acts"><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <p class="o-note">Show the margin per unit in</p>
         <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
-        ${flipLog()}
-        <h4>API key</h4>
+        </div>
+        <div class="o-sec">${flipLog()}</div>
+        <div class="o-sec"><h4>API key</h4>
         <form class="o-acts" data-form="key">
           <input type="password" name="key" placeholder="Public Only API key" value="${esc(key)}" class="o-grow">
           <button class="o-btn">Save key</button></form>
         <p class="o-note">A <b>Public Only</b> key is enough. It stays in your userscript manager and is only sent to api.torn.com.</p>
-        <p class="o-note">Market: Torn API. Bazaars: weav3r.dev (community data, can lag a few minutes). Nothing is ever bought for you.</p>
-        <h4>Share settings</h4>
+        <p class="o-note">Market: Torn API. Bazaars: weav3r.dev (community data, can lag a few minutes). Nothing is ever bought for you.</p></div>
+        <div class="o-sec"><h4>Share settings</h4>
         <p class="o-note">Watched items, max prices, check interval and flipping settings. Your API key is not included. Importing replaces your watch list.</p>
         <textarea class="o-share" name="share" rows="5" spellcheck="false" placeholder="Paste settings here to import them">${esc(shareText)}</textarea>
         <div class="o-acts">
           <button class="o-btn" data-act="share-export">Copy my settings</button>
           <button class="o-btn" data-act="share-import">Import</button></div>
-        ${shareMsg ? `<p class="o-note">${esc(shareMsg)}</p>` : ""}
+        ${shareMsg ? `<p class="o-note">${esc(shareMsg)}</p>` : ""}</div>
         ${VERSION ? `<p class="o-note">Price Watch v${esc(VERSION)}</p>` : ""}` : `
         ${key ? "" : `<div class="o-banner">Enter a <b>Public Only</b> API key in Settings to start.</div>`}
         <form class="o-acts o-add" data-form="add">
@@ -535,7 +536,7 @@
       return `<tr><td>${DAYS[new Date(k + "T12:00").getDay()]} ${k.slice(5)}</td><td class="num">${(obs.cover[k] / 3600).toFixed(1)} h</td><td class="num">${n}</td></tr>`;
     }).join("");
     return `
-      <p class="o-note">Last ${OBS_DAYS} days on this device</p>
+      <h4>Flipping log: last ${OBS_DAYS} days on this device</h4>
       ${catRows ? `<div class="o-scroll"><table><thead><tr><th>Category</th><th class="num">Seen</th><th class="num">Median gap</th><th class="num">Median life</th></tr></thead><tbody>${catRows}</tbody></table></div>`
         : `<p class="o-note">No opportunity seen yet.</p>`}
       ${dayRows ? `<div class="o-scroll"><table><thead><tr><th>Day</th><th class="num">Watched</th><th class="num">Seen</th></tr></thead><tbody>${dayRows}</tbody></table></div>` : ""}
@@ -687,6 +688,9 @@
 #price-watch-panel .o-tab:hover { color: var(--o-text); background: var(--o-bg-sunk); }
 #price-watch-panel .o-tab.is-on { color: var(--o-accent); border-bottom-color: var(--o-accent); background: var(--o-bg); }
 #price-watch-panel .o-body > h4:first-child { margin-top: 0; }
+/* Settings: one card per section */
+#price-watch-panel .o-sec { margin-bottom: 10px; padding: 10px; border: 1px solid var(--o-line); border-radius: 10px; background: var(--o-bg-raise); }
+#price-watch-panel .o-sec > h4:first-child { margin: 0 0 8px; font-size: 11px; color: var(--o-accent); }
 #price-watch-panel h4 { margin: 14px 0 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--o-faint); }
 #price-watch-panel .o-scroll { overflow-x: auto; }
 /* Watch tab: only the watched list scrolls, the rest stays in view */
