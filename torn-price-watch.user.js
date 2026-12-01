@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.21
+// @version      2.22
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -384,9 +384,9 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under the wall (${money(a.wall)})${a.margin} · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})${a.margin ? a.margin + " vs market value" : ""}`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under the wall (${money(a.wall)}) · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text)}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text + a.margin)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
