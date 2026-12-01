@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.26
+// @version      2.26.1
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -514,6 +514,8 @@
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
         <label class="o-check"><input type="checkbox" name="notify"${store.get("notify", true) ? " checked" : ""}> Enable notifications</label>
         <p class="o-note">Unchecked: no alert bar and no browser notification. Checks and the flipping log go on.</p></div>
+        <div class="o-sec"><h4>Watched categories</h4>
+        ${categoryBoxes()}</div>
         <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
@@ -558,8 +560,14 @@
 
   const arrow = (t) => (t == null ? "" : `<span title="Market value over 7 days: ${t >= 0 ? "+" : ""}${pctText(t)}">${t < -0.03 ? "↓" : t > 0.03 ? "↑" : "→"}</span>`);
 
+  // Categories whose walls are searched for flips (Settings)
+  function categoryBoxes() {
+    const f = flipSettings(), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
+    return `<div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>`;
+  }
+
   function flipTab() {
-    const f = flipSettings(), walls = store.get("walls", {}), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
+    const f = flipSettings(), walls = store.get("walls", {});
     const list = flipItems(f.cats), flips = store.get("flips", []);
     // one row per item: its listings under the wall, sorted by the margin of the cheapest one
     const byItem = {};
@@ -579,11 +587,9 @@
         <td class="num">${money(w.price)}<span class="o-sub">x${w.qty} · ${pctText(w.price / mv)} of market</span></td>
         <td class="num">${arrow(walls[id].trend)}</td></tr>`; }).join("");
     return `
-      <h4>Categories</h4>
-      <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
       <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
       <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
-        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
+        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick watched categories in Settings."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${shownWalls.length})</h4>
       <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No opportunity right now.</td></tr>`}</tbody></table></div>
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}

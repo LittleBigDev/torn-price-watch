@@ -20,7 +20,7 @@ Click the price tag icon next to your status icons. In **Settings**, enter a **P
 
 ## Flipping
 
-The **Flipping** tab watches whole item categories (Drug, Plushie, Flower...) in bazaars only, to buy under the market and resell.
+The **Flipping** tab watches whole item categories (Drug, Plushie, Flower..., picked under **Watched categories** in Settings) in bazaars only, to buy under the market and resell.
 
 - For each item, the **wall** is the cheapest bazaar listing holding at least 5 times the average stock of its 10 nearest listings (listings over 110% of market value are ignored as parked stock). A wall does not vanish in minutes: it is the price you resell against, $1 under it.
 - An item with no wall (market too thin) is left out: no reliable resale price.
