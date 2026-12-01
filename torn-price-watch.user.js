@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.7
+// @version      2.8
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -303,7 +303,7 @@
   const money = (n) => (n == null ? "-" : "$" + Number(n).toLocaleString("en-US"));
   const pctText = (x) => `${(x * 100).toFixed(1)}%`;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  let panel = null, open = store.get("open", false), tab = store.get("key", "") ? "watch" : "settings";
+  let panel = null, open = store.get("open", false), tab = store.get("key", "") ? store.get("tab", "watch") : "settings";
   let shareText = "", shareMsg = "";  // kept across re-renders (a poll redraws the panel)
   const modeButtons = (mode, id) => `<span class="o-seg">${MODES.map(([k, label, tip]) =>
     `<button type="button" class="${k === mode ? "is-on" : ""}" data-mode="${k}" data-id="${id}" title="${esc(tip)}">${label}</button>`).join("")}</span>`;
@@ -540,7 +540,7 @@
   function onClick(e) {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.tab) { tab = b.dataset.tab; shareMsg = ""; render(); }
+    if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
     else if (b.dataset.fmode) { store.set("flip", { ...flipSettings(), mode: b.dataset.fmode }); render(); poll(true); }
     else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
     else if (b.dataset.mode && b.dataset.id === "add") {
