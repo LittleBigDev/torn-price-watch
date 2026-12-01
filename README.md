@@ -1,6 +1,7 @@
 # Torn Price Watch
 
 Userscript for [Torn](https://www.torn.com): watch items and get an alert when one is listed under your max price, on the item market or in a player's bazaar.
+It also finds bazaar flips across whole item categories.
 
 ## Install
 
@@ -16,6 +17,16 @@ Click the price tag icon next to your status icons. In **Settings**, enter a **P
 - **Pause** stops all automatic checks (no API calls) until you resume.
 - **Share settings** (in Settings) copies your watch list, max prices and check interval as JSON, or imports someone else's (it replaces your list). Your API key is never included.
 - Item market listings come from the Torn API, bazaar listings from [weav3r.dev](https://weav3r.dev) (community data, can lag a few minutes).
+
+## Flipping
+
+The **Flipping** tab watches whole item categories (Drug, Plushie, Flower...) in bazaars only, to buy under the market and resell.
+
+- For each item, the **wall** is the cheapest bazaar listing holding at least 5 times the average stock of its 10 nearest listings (listings over 110% of market value are ignored as parked stock). A wall does not vanish in minutes: it is the price you resell against, $1 under it.
+- An item with no wall is shown as **market too thin**: no reliable resale price.
+- You get an alert when a bazaar listing is under a wall by your gap (% or $). The tab shows each opportunity with its margin per unit and in total, and the market value trend over 7 days (arrow, as on YATA).
+- Walls are refreshed every 10 minutes, a few items per check. Cheapest bazaar prices come in one call for all items.
+- Each device keeps a 7-day log of the opportunities it saw (gap, how long they stayed listed) and of the time it actually watched, per day: a full week, weekdays and weekends.
 - Only one Torn tab checks at a time. The script never buys anything: you do.
 
 ## License

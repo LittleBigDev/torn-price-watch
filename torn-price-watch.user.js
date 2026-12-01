@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      1.9
-// @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar.
+// @version      2.0
+// @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
 // @match        https://www.torn.com/*
@@ -26,6 +26,13 @@
   const POLL_CHOICES = [30, 60, 120, 300];  // seconds, same choices as Stock Watch
   const SEEN_TTL_MS = 24 * 3600e3;  // a listing alerts once, then again only after a day out of sight
   const CATALOG_TTL_MS = 24 * 3600e3;  // market values move daily
+  // Flipping: a wall is the cheapest bazaar listing holding at least WALL_FACTOR times the average stock of its
+  // WALL_NEIGHBORS nearest listings, among listings under WALL_CAP x market value (above, it is parked stock)
+  const WALL_FACTOR = 5, WALL_NEIGHBORS = 10, WALL_CAP = 1.10;
+  const WALL_TTL_MS = 10 * 60e3;    // a wall holds by definition: refreshed every 10 min, a few items per check
+  const WALLS_PER_CHECK = 3;        // weav3r rate-limits (Cloudflare 1015): keep the calls per check low
+  const TREND_TTL_MS = 24 * 3600e3; // market value trend over 7 days, from the daily item history
+  const OBS_DAYS = 7;               // the opportunity log keeps a full week: weekdays and weekends differ
 
   const store = {
     get: (k, d) => { try { const v = GM_getValue(k); return v === undefined ? d : v; } catch { return d; } },
@@ -55,18 +62,52 @@
   const maxMap = () => { const mv = marketValues(); return Object.fromEntries(watches().map((i) => [i.id, priceOf(i, mv)])); };
   const validValue = (mode, v) => Number.isFinite(v) && (mode === "delta" || v > 0);
 
+  // ---------- flipping: buy under a bazaar wall, resell just under it ----------
+
+  const FLIP_MODES = [["pct", "%", "Percent under the wall"], ["delta", "$", "Dollars under the wall"]];
+  const flipSettings = () => {
+    const f = store.get("flip", {});
+    return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5 };
+  };
+  const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
+  const catalogItems = () => store.get("catalog", null)?.items || [];
+  const flipItems = (cats) => catalogItems().filter(([, , mv, type]) => mv > 0 && cats.includes(type));
+
+  // Listings sorted by price. null = market too thin (no listing stands out from its neighbours).
+  // ponytail: a big new listing far under the wall becomes the wall at the next refresh; it alerts before that
+  function findWall(listings, mv) {
+    const L = listings.filter((l) => l.price <= mv * WALL_CAP).sort((a, b) => a.price - b.price);
+    for (let r = 0; r < L.length; r++) {
+      const near = [];
+      for (let d = 1; near.length < WALL_NEIGHBORS && (r - d >= 0 || r + d < L.length); d++) {
+        if (r - d >= 0) near.push(L[r - d].qty);
+        if (r + d < L.length && near.length < WALL_NEIGHBORS) near.push(L[r + d].qty);
+      }
+      if (near.length < 3) return null;
+      if (L[r].qty >= WALL_FACTOR * near.reduce((a, b) => a + b, 0) / near.length) return { price: L[r].price, qty: L[r].qty };
+    }
+    return null;
+  }
+
   // ---------- network ----------
+
+  // Cloudflare answers a rate limit with "error code: 1015" in plain text
+  function parse(text, url) {
+    try { return JSON.parse(text); } catch (e) {
+      throw new Error(/1015/.test(text) ? `${new URL(url).host}: too many requests, retrying at the next check` : e.message);
+    }
+  }
 
   function getJSON(url) {
     if (typeof GM_xmlhttpRequest === "function") {
       return new Promise((resolve, reject) => GM_xmlhttpRequest({
         method: "GET", url, timeout: 20000,
-        onload: (r) => { try { resolve(JSON.parse(r.responseText)); } catch (e) { reject(e); } },
+        onload: (r) => { try { resolve(parse(r.responseText, url)); } catch (e) { reject(e); } },
         onerror: () => reject(new Error("network error")),
         ontimeout: () => reject(new Error("timeout")),
       }));
     }
-    return fetch(url).then((r) => r.json());
+    return fetch(url).then((r) => r.text()).then((s) => parse(s, url));
   }
 
   async function tornAPI(path) {
@@ -80,9 +121,9 @@
 
   async function catalog() {
     const c = store.get("catalog", null);
-    if (c && Date.now() - c.t < CATALOG_TTL_MS && c.items[0]?.length === 3) return c.items;
+    if (c && Date.now() - c.t < CATALOG_TTL_MS && c.items[0]?.length === 4) return c.items;
     const d = await tornAPI("torn/items");
-    const items = (d.items || []).map((i) => [i.id, i.name, i.value?.market_price || 0]);
+    const items = (d.items || []).map((i) => [i.id, i.name, i.value?.market_price || 0, i.type || ""]);
     store.set("catalog", { t: Date.now(), items });
     return items;
   }
@@ -96,13 +137,32 @@
     }));
   }
 
-  async function bazaars(id) {
-    const d = await getJSON(`https://weav3r.dev/api/marketplace/${id}`);
-    return (d.listings || []).map((l) => ({
+  // weav3r pages hold 100 listings sorted by price: stop at the first page that goes past upTo
+  async function bazaars(id, upTo = 0, pages = 1) {
+    const all = [];
+    for (let p = 1; p <= pages; p++) {
+      const d = await getJSON(`https://weav3r.dev/api/marketplace/${id}?page=${p}`);
+      const l = d.listings || [];
+      all.push(...l);
+      if (!d.has_more || !l.length || l[l.length - 1].price > upTo) break;
+    }
+    return all.map((l) => ({
       src: "Bazaar", price: l.price, qty: l.quantity, seller: l.player_name,
       key: `bz:${l.player_id}:${id}:${l.price}`,
       url: `https://www.torn.com/bazaar.php?userId=${l.player_id}&tt-item-id=${id}`,  // TornTools outlines and scrolls to it
     }));
+  }
+
+  // Cheapest bazaar price of every item in one call: detailed listings are fetched only where they matter
+  async function bazaarLows() {
+    const d = await getJSON("https://weav3r.dev/api/marketplace");
+    return Object.fromEntries((d.items || []).filter((i) => i.lowest_price).map((i) => [i.item_id, i.lowest_price]));
+  }
+
+  // Market value change over the last 7 daily points (newest first)
+  async function trend(id) {
+    const h = (await tornAPI(`market/${id}/itemhistory?limit=8`)).itemhistory || [];
+    return h.length > 1 && h[h.length - 1].price ? h[0].price / h[h.length - 1].price - 1 : null;
   }
 
   // ---------- polling (one tab at a time, shared through GM storage) ----------
@@ -111,9 +171,9 @@
   const pollSeconds = () => (POLL_CHOICES.includes(store.get("pollSeconds")) ? store.get("pollSeconds") : 30);
 
   async function poll(force = false) {
-    const items = watches();
+    const items = watches(), flip = flipSettings();
     const every = pollSeconds() * 1000;
-    if (busy || !items.length || !store.get("key", "") || (!force && store.get("paused", false))) return;
+    if (busy || (!items.length && !flip.cats.length) || !store.get("key", "") || (!force && store.get("paused", false))) return;
     if (!force && Date.now() - store.get("lastRun", 0) < every) return;
     busy = true;
     store.set("lastRun", Date.now());
@@ -121,17 +181,25 @@
     const best = store.get("best", {}), seen = store.get("seen", {}), old = store.get("matches", []);
     const matches = [], fresh = [];
     let error = "";
+    const fail = (e) => { error = String(e?.message || e); };
     try { await catalog(); } catch {}  // market values of % and ±$ watches; a failure keeps the stored ones
+    let lows = null;
+    try { lows = await bazaarLows(); } catch (e) { fail(e); }
     const mv = marketValues();
     for (const it of items) {
       const max = priceOf(it, mv);
-      const res = await Promise.allSettled([itemMarket(it.id), bazaars(it.id)]);
+      // no bazaar listing under the max: the grouped call is enough, no detailed call
+      const skipBz = lows && max != null && !(lows[it.id] <= max);
+      const res = await Promise.allSettled([itemMarket(it.id), skipBz ? [] : bazaars(it.id)]);
       const [im, bz] = res.map((r) => (r.status === "fulfilled" ? r.value : null));
-      res.forEach((r) => { if (r.status === "rejected") error = String(r.reason?.message || r.reason); });
+      res.forEach((r) => { if (r.status === "rejected") fail(r.reason); });
       // cheapest listing of each source, kept from the last check if that source failed
       const low = (l, prev) => (!l ? prev ?? null : l.reduce((a, x) => (!a || x.price < a.price ? x : a), null));
       const pick = (l) => l && { price: l.price, url: l.url };
-      best[it.id] = { im: pick(low(im, best[it.id]?.im)), bz: pick(low(bz, best[it.id]?.bz)), t: Date.now() };
+      const prevBz = best[it.id]?.bz;  // its link stays while the cheapest price is the same
+      const bzBest = !skipBz ? pick(low(bz, prevBz)) : lows[it.id] == null ? null
+        : { price: lows[it.id], url: prevBz?.price === lows[it.id] ? prevBz.url : null };
+      best[it.id] = { im: pick(low(im, best[it.id]?.im)), bz: bzBest, t: Date.now() };
       [[im, "Market"], [bz, "Bazaar"]].forEach(([list, src]) => {
         if (!list) return matches.push(...old.filter((m) => m.id === it.id && m.src === src));
         for (const l of list) {
@@ -143,15 +211,68 @@
         }
       });
     }
+    const flips = flip.cats.length && lows ? await checkFlips(flip, lows, seen, fresh, fail) : [];
     for (const k of Object.keys(seen)) if (Date.now() - seen[k] > SEEN_TTL_MS) delete seen[k];
     store.set("best", best);
     store.set("seen", seen);
     store.set("error", error);
     store.set("matches", matches);
-    if (fresh.length) notify(fresh, matches);
+    store.set("flips", flips);
+    if (flip.cats.length && lows) observe(flips);
+    if (fresh.length) notify(fresh, [...matches, ...flips]);
     busy = false;
     render();
     paintBar();
+  }
+
+  // Walls of the watched categories, refreshed in rotation; then the listings under each wall minus the gap
+  async function checkFlips(flip, lows, seen, fresh, fail) {
+    const walls = store.get("walls", {}), list = flipItems(flip.cats), now = Date.now(), old = store.get("flips", []);
+    const due = list.filter(([id]) => !walls[id] || now - walls[id].t > WALL_TTL_MS)
+      .sort(([a], [b]) => (walls[a]?.t || 0) - (walls[b]?.t || 0)).slice(0, WALLS_PER_CHECK);
+    for (const [id, , mv] of due) {
+      try {
+        const w = { ...walls[id], wall: findWall(await bazaars(id, mv * WALL_CAP, 5), mv), t: now };
+        if (!w.tt || now - w.tt > TREND_TTL_MS) { try { w.trend = await trend(id); w.tt = now; } catch (e) { fail(e); } }
+        walls[id] = w;
+      } catch (e) { fail(e); }
+    }
+    for (const k of Object.keys(walls)) if (!list.some(([id]) => String(id) === k)) delete walls[k];
+    store.set("walls", walls);
+    const flips = [];
+    for (const [id, name] of list) {
+      const wall = walls[id]?.wall;
+      if (!wall || !(lows[id] <= flipMax(wall.price, flip))) continue;
+      const max = flipMax(wall.price, flip), kept = old.filter((f) => f.id === id && f.max === max);
+      let listings;
+      // same cheapest price as at the last check: same listings, no detailed call
+      if (kept.length && kept.some((f) => f.price === lows[id])) listings = kept;
+      else try { listings = await bazaars(id, max, 2); } catch (e) { fail(e); flips.push(...kept); continue; }
+      for (const l of listings) {
+        if (l.price > max) continue;
+        const m = { ...l, id, name, max, wall: wall.price, flip: true };
+        flips.push(m);
+        if (!seen[l.key]) fresh.push(m);
+        seen[l.key] = now;
+      }
+    }
+    return flips;
+  }
+
+  // Opportunity log of this device, 7 days: each listing under a wall (first and last time seen), and the time
+  // actually watched per day, so "no opportunity" and "not watching" are not mixed up
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  function observe(flips) {
+    const now = Date.now(), cut = now - OBS_DAYS * 86400e3, obs = store.get("obs", { opps: {}, cover: {} });
+    obs.cover[dayKey(now)] = (obs.cover[dayKey(now)] || 0) + pollSeconds();
+    for (const f of flips) {
+      const o = obs.opps[f.key];
+      obs.opps[f.key] = o ? { ...o, last: now } : { id: f.id, p: f.price, q: f.qty, gap: 1 - f.price / f.wall, first: now, last: now };
+    }
+    for (const k of Object.keys(obs.opps)) if (obs.opps[k].last < cut) delete obs.opps[k];
+    for (const k of Object.keys(obs.cover)) if (k < dayKey(cut)) delete obs.cover[k];
+    store.set("obs", obs);
   }
 
   // New listings trigger the alert, but it always points to the best current listing of the items concerned
@@ -168,6 +289,7 @@
   // ---------- UI ----------
 
   const money = (n) => (n == null ? "-" : "$" + Number(n).toLocaleString("en-US"));
+  const pctText = (x) => `${(x * 100).toFixed(1)}%`;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let panel = null, open = store.get("open", false), tab = store.get("key", "") ? "watch" : "settings";
   let shareText = "", shareMsg = "";  // kept across re-renders (a poll redraws the panel)
@@ -176,8 +298,8 @@
   const PLACEHOLDERS = { pct: "% of market", delta: "± $", fixed: "Max price" };
   const addMode = () => (isMode(store.get("addMode")) ? store.get("addMode") : "pct");
 
-  // Shared settings: watched items and check interval; the API key is never included
-  const exportShared = () => JSON.stringify({ priceWatch: 1, items: watches(), pollSeconds: pollSeconds() });
+  // Shared settings: watched items, check interval and flipping settings; the API key is never included
+  const exportShared = () => JSON.stringify({ priceWatch: 1, items: watches(), pollSeconds: pollSeconds(), flip: flipSettings() });
   function importShared(text) {
     let d;
     try { d = JSON.parse(text); } catch { return "This is not valid JSON."; }
@@ -188,6 +310,9 @@
     }
     store.set("items", items.map((i) => ({ id: i.id, name: i.name, mode: i.mode, value: Number(i.value) })));
     if (POLL_CHOICES.includes(d.pollSeconds)) store.set("pollSeconds", d.pollSeconds);
+    if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string") && d.flip.value > 0) {
+      store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value) });
+    }
     return "";
   }
 
@@ -197,9 +322,10 @@
   const listingText = (a) => `${a.name}: ${money(a.price)} x${a.qty} (${a.src}${a.seller ? ", " + a.seller : ""})`;
 
   function paintBar() {
-    const ids = store.get("bar", []), maxOf = maxMap();
-    const a = store.get("matches", []).filter((m) => ids.includes(m.id) && maxOf[m.id] != null && m.price <= maxOf[m.id])
-      .sort((x, y) => x.price / maxOf[x.id] - y.price / maxOf[y.id])[0];
+    const ids = store.get("bar", []), maxOf = maxMap(), flipOn = flipSettings().cats.length > 0;
+    const a = [...store.get("matches", []).filter((m) => maxOf[m.id] != null && m.price <= maxOf[m.id]).map((m) => ({ ...m, max: maxOf[m.id] })),
+      ...(flipOn ? store.get("flips", []) : [])]
+      .filter((m) => ids.includes(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
     let bar = document.getElementById(BAR_ID);
     if (!a) { bar?.remove(); return; }
     if (!bar) {
@@ -216,7 +342,7 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">Under max price</span>
+        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)})` : "Under max price"}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
       <a class="oa-go" href="${esc(a.url)}">${esc(listingText(a))}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
@@ -280,8 +406,9 @@
         <button class="o-icon" data-act="close" title="Close">✕</button></div>
       <div class="o-tabs">
         <button class="o-tab ${tab === "watch" ? "is-on" : ""}" data-tab="watch">Watch</button>
+        <button class="o-tab ${tab === "flip" ? "is-on" : ""}" data-tab="flip">Flipping</button>
         <button class="o-tab ${tab === "settings" ? "is-on" : ""}" data-tab="settings">Settings</button></div>
-      <div class="o-body${tab === "watch" ? " is-watch" : ""}">${tab === "settings" ? `
+      <div class="o-body${tab === "watch" ? " is-watch" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
         <h4>Check every</h4>
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
         <h4>API key</h4>
@@ -291,7 +418,7 @@
         <p class="o-note">A <b>Public Only</b> key is enough. It stays in your userscript manager and is only sent to api.torn.com.</p>
         <p class="o-note">Market: Torn API. Bazaars: weav3r.dev (community data, can lag a few minutes). Nothing is ever bought for you.</p>
         <h4>Share settings</h4>
-        <p class="o-note">Watched items, max prices and check interval. Your API key is not included. Importing replaces your watch list.</p>
+        <p class="o-note">Watched items, max prices, check interval and flipping settings. Your API key is not included. Importing replaces your watch list.</p>
         <textarea class="o-share" name="share" rows="5" spellcheck="false" placeholder="Paste settings here to import them">${esc(shareText)}</textarea>
         <div class="o-acts">
           <button class="o-btn" data-act="share-export">Copy my settings</button>
@@ -317,6 +444,55 @@
     fillCatalog();
   }
 
+  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
+  const arrow = (t) => (t == null ? "" : `<span title="Market value over 7 days: ${t >= 0 ? "+" : ""}${pctText(t)}">${t < -0.03 ? "↓" : t > 0.03 ? "↑" : "→"}</span>`);
+  const duration = (ms) => (ms < 60e3 ? "<1 min" : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${(ms / 3600e3).toFixed(1)} h`);
+
+  function flipTab() {
+    const f = flipSettings(), walls = store.get("walls", {}), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
+    const list = flipItems(f.cats), flips = store.get("flips", []).sort((a, b) => b.wall - b.price - (a.wall - a.price));
+    const opps = flips.slice(0, 10).map((o) => `<tr><td><a href="${esc(o.url)}" target="_blank">${esc(o.name)}</a><span class="o-sub">${esc(o.seller)}</span></td>
+        <td class="num go">${money(o.price)}<span class="o-sub">x${o.qty}</span></td>
+        <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
+        <td class="num">${money(o.wall - 1 - o.price)}<span class="o-sub">total ${money((o.wall - 1 - o.price) * o.qty)}</span></td></tr>`).join("");
+    const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
+    const pending = list.length - withWall.length - thin.length;
+    const wallRows = withWall.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
+        <td class="num">${money(w.price)}<span class="o-sub">x${w.qty} · ${pctText(w.price / mv)} of market</span></td>
+        <td class="num">${arrow(walls[id].trend)}</td></tr>`; }).join("");
+    // 7-day report of this device
+    const obs = store.get("obs", { opps: {}, cover: {} }), typeOf = Object.fromEntries(catalogItems().map((i) => [i[0], i[3]]));
+    const all = Object.values(obs.opps), byCat = {};
+    for (const o of all) (byCat[typeOf[o.id] || "?"] ||= []).push(o);
+    const catRows = Object.entries(byCat).sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `<tr><td>${esc(c)}</td>
+        <td class="num">${l.length}</td><td class="num">${pctText(median(l.map((o) => o.gap)))}</td>
+        <td class="num">${duration(median(l.map((o) => o.last - o.first)))}</td></tr>`).join("");
+    const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayRows = Object.keys(obs.cover).sort().map((k) => {
+      const n = all.filter((o) => dayKey(o.first) === k).length;
+      return `<tr><td>${DAYS[new Date(k + "T12:00").getDay()]} ${k.slice(5)}</td><td class="num">${(obs.cover[k] / 3600).toFixed(1)} h</td><td class="num">${n}</td></tr>`;
+    }).join("");
+    return `
+      <h4>Categories</h4>
+      <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
+      <h4>Alert under the wall by</h4>
+      <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${f.value}" step="any" min="0">
+        <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === f.mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+      <h4>Opportunities${flips.length ? ` (${flips.length})` : ""}</h4>
+      <div class="o-scroll"><table><thead><tr><th>Item</th><th class="num">Price</th><th class="num">Wall</th><th class="num">Margin / unit</th></tr></thead>
+        <tbody>${opps || `<tr><td colspan="4" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
+      ${list.length ? `<h4>Walls (${withWall.length})</h4>
+      <div class="o-scroll"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
+      ${thin.length ? `<p class="o-note"><b>Market too thin</b> (no listing stands out from its neighbours): ${thin.map(([, n]) => esc(n)).join(", ")}</p>` : ""}
+      ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}
+      <h4>Last ${OBS_DAYS} days on this device</h4>
+      ${catRows ? `<div class="o-scroll"><table><thead><tr><th>Category</th><th class="num">Seen</th><th class="num">Median gap</th><th class="num">Median life</th></tr></thead><tbody>${catRows}</tbody></table></div>`
+        : `<p class="o-note">No opportunity seen yet.</p>`}
+      ${dayRows ? `<div class="o-scroll"><table><thead><tr><th>Day</th><th class="num">Watched</th><th class="num">Seen</th></tr></thead><tbody>${dayRows}</tbody></table></div>` : ""}
+      <p class="o-note">A <b>wall</b> is the cheapest bazaar listing holding at least ${WALL_FACTOR}x the stock of its ${WALL_NEIGHBORS} nearest listings (listings over ${Math.round(WALL_CAP * 100)}% of market value are ignored). Resale target: $1 under the wall. Arrows: market value over 7 days, as on YATA. The log only covers the time a Torn tab was open on this device.</p>
+      <p class="o-note">Tips from Torn flipping guides: close your bazaar before you leave or sleep (cash on hand attracts muggers), high circulation items have thin margins, game updates move prices. Bazaar sales are slower than the item market.</p>`;
+  }
+
   async function fillCatalog() {
     if (!store.get("key", "")) return;
     try {
@@ -332,6 +508,7 @@
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; shareMsg = ""; render(); }
+    else if (b.dataset.fmode) { store.set("flip", { ...flipSettings(), mode: b.dataset.fmode }); render(); poll(true); }
     else if (b.dataset.mode && b.dataset.id === "add") {
       // no re-render: it would clear what is typed in the form
       store.set("addMode", b.dataset.mode);
@@ -396,6 +573,15 @@
         ? { ...i, value: Number(t.value) } : i)));
       render();
       poll(true);  // a higher max needs listings the last check did not keep
+    } else if (t.name === "cat") {
+      const f = flipSettings();
+      store.set("flip", { ...f, cats: t.checked ? [...new Set([...f.cats, t.value])] : f.cats.filter((c) => c !== t.value) });
+      render();
+      poll(true);
+    } else if (t.name === "flipValue" && Number(t.value) > 0) {
+      store.set("flip", { ...flipSettings(), value: Number(t.value) });
+      render();
+      poll(true);
     } else if (t.name === "poll") store.set("pollSeconds", Number(t.value));
     else if (t.name === "shown") { store.set("shown", Number(t.value)); render(); }
   }
@@ -482,7 +668,9 @@
   display: block; width: 100%; margin-top: 8px; font: 11px/1.4 ui-monospace, Consolas, monospace; padding: 6px 7px;
   border-radius: 7px; border: 1px solid var(--o-line); background: var(--o-bg); color: var(--o-text); resize: vertical;
 }
-#price-watch-panel input.o-max { width: 6.5em; text-align: right; }
+#price-watch-panel input.o-max, #price-watch-panel input.o-flipv { width: 6.5em; text-align: right; }
+#price-watch-panel .o-cats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+#price-watch-panel .o-cats label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 #price-watch-panel input[name=value] { width: 7em; }
 /* no +1/-1 arrows on prices */
 #price-watch-panel input[type=number] { -moz-appearance: textfield; appearance: textfield; }
