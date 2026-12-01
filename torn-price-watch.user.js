@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.28.2
+// @version      2.28.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -588,7 +588,7 @@
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
       return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l, "<br>")}</span></td>
-        <td class="num">${money(o.wall)}<span class="o-sub">${o.nowall ? "market value" : arrow(walls[o.id]?.trend)}</span></td>
+        <td class="num"><span title="${o.nowall ? "No wall: market value" : "Wall: the cheapest big stack in bazaars"}">${money(o.wall)}</span><span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (resale(x) - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length, hours = bestHours();
