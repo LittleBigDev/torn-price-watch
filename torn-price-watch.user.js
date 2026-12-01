@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.27.1
+// @version      2.27.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -78,9 +78,8 @@
     const f = store.get("flip", {});
     return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5,
       show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000,
-      // a listing at the market price is no bargain, whatever the wall: shown only at market value + buyGap % or less
-      // (a new key: "buy" of 2.27.0 was a share of market value)
-      buyGap: Number.isFinite(f.buyGap) ? f.buyGap : -2 };
+      // a listing at the market price is no bargain, whatever the wall: shown only at this % of market value or less
+      buy: Number.isFinite(f.buy) ? f.buy : 98 };
   };
   const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
   // the item market search: TornW3B Companion lists the bazaars above it
@@ -260,7 +259,7 @@
     const flips = [];
     for (const [id, name, mv] of list) {
       const wall = walls[id]?.wall;
-      const max = wall && Math.min(flipMax(wall.price, flip), Math.floor(mv * (100 + flip.buyGap) / 100 + 1e-6));
+      const max = wall && Math.min(flipMax(wall.price, flip), Math.floor(mv * flip.buy / 100 + 1e-6));
       if (!wall || !(lows[id] <= max)) continue;
       const kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
       let listings;
@@ -377,7 +376,7 @@
     if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string") && d.flip.value > 0) {
       store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value),
         show: d.flip.show === "pct" ? "pct" : "delta", ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}),
-        ...(Number.isFinite(d.flip.buyGap) ? { buyGap: d.flip.buyGap } : {}) });
+        ...(Number.isFinite(d.flip.buy) ? { buy: d.flip.buy } : {}) });
     }
     return "";
   }
@@ -525,7 +524,7 @@
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
           <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
-        <div class="o-acts o-mode">Show only under market value <input type="number" class="o-flipv" name="flipBuy" value="${flipSettings().buyGap}" step="any"> %</div>
+        <div class="o-acts o-mode">Show only under <input type="number" class="o-flipv" name="flipBuy" value="${flipSettings().buy}" step="any"> % of market value</div>
         <p class="o-note">Minimum gain per listing bought ($): smaller listings are ignored, they do not pay for the clicks</p>
         <div class="o-acts"><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <p class="o-note">Show the margin per unit in</p>
@@ -693,7 +692,7 @@
       render();
       poll(true);
     } else if (t.name === "flipBuy" && t.value !== "" && Number.isFinite(Number(t.value))) {
-      store.set("flip", { ...flipSettings(), buyGap: Number(t.value) });
+      store.set("flip", { ...flipSettings(), buy: Number(t.value) });
       render();
       poll(true);
     } else if (t.name === "flipMin" && Number(t.value) >= 0) {
