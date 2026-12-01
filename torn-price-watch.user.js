@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.9
+// @version      2.10
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -698,8 +698,11 @@
 #price-watch-panel .num { text-align: right; font-variant-numeric: tabular-nums; }
 #price-watch-panel .o-sub { display: block; font-size: 10px; color: var(--o-faint); }
 #price-watch-panel .go { color: var(--o-go); font-weight: 600; }
-#price-watch-panel .o-risk, #${BAR_ID} .o-risk { font-size: 10px; font-weight: 700; text-transform: uppercase; cursor: help; }
-.o-risk.r-safe { color: #16a34a; } .o-risk.r-risky { color: #ea8a0c; } .o-risk.r-very { color: #dc2626; }
+#price-watch-panel .o-risk, #${BAR_ID} .o-risk { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px;
+  font-size: 10px; font-weight: 700; line-height: 16px; text-transform: uppercase; white-space: nowrap; vertical-align: middle; cursor: help; }
+#price-watch-panel .o-risk.r-safe, #${BAR_ID} .o-risk.r-safe { color: #16a34a; }
+#price-watch-panel .o-risk.r-risky, #${BAR_ID} .o-risk.r-risky { color: #ea8a0c; }
+#price-watch-panel .o-risk.r-very, #${BAR_ID} .o-risk.r-very { color: #dc2626; }
 #price-watch-panel a { color: var(--o-accent); }
 #price-watch-panel a.o-best { color: inherit; text-decoration: underline; text-decoration-color: var(--o-line); text-underline-offset: 3px; }
 #price-watch-panel a.o-best:hover { text-decoration-color: currentColor; }
