@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.23
+// @version      2.24
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -293,6 +293,7 @@
 
   // New listings trigger the alert, but it always points to the best current listing of the items concerned
   function notify(fresh, matches) {
+    if (!store.get("notify", true)) return;  // notifications paused: checks and the log go on
     const ids = [...new Set(fresh.map((m) => m.id))], a = alertOf(ids, matches);
     if (typeof GM_notification === "function") {
       try { GM_notification({ title: "Price Watch", text: a.text, onclick: () => window.open(marketSearch(a.id), "_blank") }); } catch {}
@@ -365,7 +366,7 @@
   };
 
   function paintBar() {
-    const ids = store.get("bar", []), maxOf = maxMap(), flipOn = flipSettings().cats.length > 0;
+    const ids = store.get("notify", true) ? store.get("bar", []) : [], maxOf = maxMap(), flipOn = flipSettings().cats.length > 0;
     const a = alertOf(ids, [...store.get("matches", []).filter((m) => maxOf[m.id] != null && m.price <= maxOf[m.id]).map((m) => ({ ...m, max: maxOf[m.id] })),
       ...(flipOn ? store.get("flips", []) : [])]);
     let bar = document.getElementById(BAR_ID);
@@ -452,7 +453,9 @@
         <button class="o-tab ${tab === "settings" ? "is-on" : ""}" data-tab="settings">Settings</button></div>
       <div class="o-body${tab === "watch" ? " is-watch" : tab === "flip" ? " is-flip" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
         <div class="o-sec"><h4>Check every</h4>
-        <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div></div>
+        <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
+        <label class="o-check"><input type="checkbox" name="notify"${store.get("notify", true) ? " checked" : ""}> Enable notifications</label>
+        <p class="o-note">Unchecked: no alert bar and no browser notification. Checks and the flipping log go on.</p></div>
         <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
@@ -462,7 +465,6 @@
         <p class="o-note">Show the margin per unit in</p>
         <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
         </div>
-        <div class="o-sec">${flipLog()}</div>
         <div class="o-sec"><h4>API key</h4>
         <form class="o-acts" data-form="key">
           <input type="password" name="key" placeholder="Public Only API key" value="${esc(key)}" class="o-grow">
@@ -496,9 +498,7 @@
     fillCatalog();
   }
 
-  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
   const arrow = (t) => (t == null ? "" : `<span title="Market value over 7 days: ${t >= 0 ? "+" : ""}${pctText(t)}">${t < -0.03 ? "↓" : t > 0.03 ? "↑" : "→"}</span>`);
-  const duration = (ms) => (ms < 60e3 ? "<1 min" : ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : `${(ms / 3600e3).toFixed(1)} h`);
 
   function flipTab() {
     const f = flipSettings(), walls = store.get("walls", {}), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
@@ -529,27 +529,6 @@
       ${list.length ? `<h4>Walls (${shownWalls.length})</h4>
       <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No opportunity right now.</td></tr>`}</tbody></table></div>
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}`;
-  }
-
-  // Flipping part of the settings: the 7-day report of this device and what a wall is
-  function flipLog() {
-    const obs = store.get("obs", { opps: {}, cover: {} }), typeOf = Object.fromEntries(catalogItems().map((i) => [i[0], i[3]]));
-    const all = Object.values(obs.opps), byCat = {};
-    for (const o of all) (byCat[typeOf[o.id] || "?"] ||= []).push(o);
-    const catRows = Object.entries(byCat).sort((a, b) => b[1].length - a[1].length).map(([c, l]) => `<tr><td>${esc(c)}</td>
-        <td class="num">${l.length}</td><td class="num">${pctText(median(l.map((o) => o.gap)))}</td>
-        <td class="num">${duration(median(l.map((o) => o.last - o.first)))}</td></tr>`).join("");
-    const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const dayRows = Object.keys(obs.cover).sort().map((k) => {
-      const n = all.filter((o) => dayKey(o.first) === k).length;
-      return `<tr><td>${DAYS[new Date(k + "T12:00").getDay()]} ${k.slice(5)}</td><td class="num">${(obs.cover[k] / 3600).toFixed(1)} h</td><td class="num">${n}</td></tr>`;
-    }).join("");
-    return `
-      <h4>Flipping log: last ${OBS_DAYS} days on this device</h4>
-      ${catRows ? `<div class="o-scroll"><table><thead><tr><th>Category</th><th class="num">Seen</th><th class="num">Median gap</th><th class="num">Median life</th></tr></thead><tbody>${catRows}</tbody></table></div>`
-        : `<p class="o-note">No opportunity seen yet.</p>`}
-      ${dayRows ? `<div class="o-scroll"><table><thead><tr><th>Day</th><th class="num">Watched</th><th class="num">Seen</th></tr></thead><tbody>${dayRows}</tbody></table></div>` : ""}
-      <p class="o-note">A <b>wall</b> is the cheapest bazaar listing holding at least ${WALL_FACTOR}x the stock of its ${WALL_NEIGHBORS} nearest listings (listings over ${Math.round(WALL_CAP * 100)}% of market value are ignored). Resale target: $1 under the wall. Arrows: market value over 7 days, as on YATA. The log only covers the time a Torn tab was open on this device.</p>`;
   }
 
   async function fillCatalog() {
@@ -647,6 +626,7 @@
       render();
       poll(true);
     } else if (t.name === "poll") store.set("pollSeconds", Number(t.value));
+    else if (t.name === "notify") { store.set("notify", t.checked); paintBar(); }
     else if (t.name === "shown") { store.set("shown", Number(t.value)); render(); }
   }
 
@@ -746,6 +726,7 @@
 }
 #price-watch-panel input.o-max, #price-watch-panel input.o-flipv { width: 6.5em; text-align: right; }
 #price-watch-panel .o-cats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+#price-watch-panel .o-check { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; cursor: pointer; }
 #price-watch-panel .o-cats label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 #price-watch-panel input[name=value] { width: 7em; }
 /* no +1/-1 arrows on prices */

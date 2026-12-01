@@ -14,7 +14,7 @@ Click the price tag icon next to your status icons. In **Settings**, enter a **P
 - The watch list shows the cheapest item market and bazaar price of each item, green when under your max; click a price to open that listing. With [TornTools](https://github.com/Mephiles/torntools_extension), bazaar links outline the item and scroll to it.
 - Below it, pick an item to see its 5 cheapest listings under your max, refreshed at every check.
 - A new listing under your max triggers a browser notification (when the userscript host supports it) and an alert bar on top of the page, on every Torn tab. It always points to the cheapest current listing and stays until that item has nothing under your max, or until you close it.
-- **Pause** stops all automatic checks (no API calls) until you resume.
+- **Pause** stops all automatic checks (no API calls) until you resume. To silence alerts but keep checking, uncheck **Enable notifications** in Settings.
 - **Share settings** (in Settings) copies your watch list, max prices and check interval as JSON, or imports someone else's (it replaces your list). Your API key is never included.
 - Item market listings come from the Torn API, bazaar listings from [weav3r.dev](https://weav3r.dev) (community data, can lag a few minutes).
 
@@ -28,7 +28,7 @@ The **Flipping** tab watches whole item categories (Drug, Plushie, Flower...) in
 - Each opportunity gets a risk label (hover it for the reasons): **safe**, **neutral** (no risk found, but the market value trend is not loaded yet), **risky** (one risk) or **very risky** (several). Risks seen: market value down over 3% in 7 days, wall over 102% of market value, wall holding fewer units than you would buy. Game events and other flippers are not detected.
 - A listing whose total margin is under your minimum gain per listing ($10,000 by default, in **Settings**) is ignored: it does not pay for the clicks.
 - Walls are refreshed every 10 minutes, a few items per check. Cheapest bazaar prices come in one call for all items.
-- Each device keeps a 7-day log of the opportunities it saw (gap, how long they stayed listed) and of the time it actually watched, per day: a full week, weekdays and weekends. It is shown in **Settings**.
+- Each device keeps a 7-day log of the opportunities it saw (gap, how long they stayed listed) and of the time it actually watched, per day: a full week, weekdays and weekends. It is not displayed yet.
 - Only one Torn tab checks at a time. The script never buys anything: you do.
 
 ## License
