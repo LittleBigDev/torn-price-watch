@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.19
+// @version      2.20
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -356,7 +356,12 @@
   const alertOf = (ids, list) => {
     const a = list.filter((m) => ids.includes(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
     const l = a && list.filter((m) => m.id === a.id && !!m.flip === !!a.flip);
-    return a && { ...a, text: `${a.name}: ${groupText(l)}`, units: l.reduce((n, x) => n + x.qty, 0) };
+    if (!a) return a;
+    // margin: resale $1 under the wall for a flip, at market value for a watch; per unit (in $ or %, as set) and in total
+    const ref = a.flip ? a.wall - 1 : marketValues()[a.id], f = flipSettings();
+    const margin = ref ? ` · margin ${f.show === "pct" ? pctText((ref - a.price) / a.price) : money(ref - a.price)}`
+      + ` · total ${money(l.reduce((n, x) => n + (ref - x.price) * x.qty, 0))}` : "";
+    return { ...a, text: `${a.name}: ${groupText(l)}`, margin, units: l.reduce((n, x) => n + x.qty, 0) };
   };
 
   function paintBar() {
@@ -379,7 +384,7 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)}) · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)})${a.margin} · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})${a.margin ? a.margin + " vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
       <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
