@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.26.2
+// @version      2.26.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -396,7 +396,7 @@
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
     const unstable = s.drops >= WALL_UNSTABLE;
     if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
-    if (mv && w?.wall && (w.wall.price > mv * MV_OVER || (unstable && w.wall.price > mv * MV_OVER_SOFT))) r.push(`wall at ${pctText(w.wall.price / mv)} of market value`);
+    if (mv && w?.wall && (w.wall.price > mv * MV_OVER || (unstable && w.wall.price > mv * MV_OVER_SOFT))) r.push(`wall ${pctText(w.wall.price / mv - 1)} above market value`);
     if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
     if (s.rate != null) {
       const t = s.rate ? units / s.rate : Infinity, txt = s.rate ? `~${duration(t * 3600e3)} to resell ${units} at the wall` : `no sale at the wall in ${s.hours.toFixed(1)} h watched`;
