@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.6
+// @version      2.7
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -291,13 +291,11 @@
 
   // New listings trigger the alert, but it always points to the best current listing of the items concerned
   function notify(fresh, matches) {
-    const ids = new Set(fresh.map((m) => m.id));
-    const a = matches.filter((m) => ids.has(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
-    const text = listingText(a) + (fresh.length > 1 ? ` · ${fresh.length} new listings` : "");
+    const ids = [...new Set(fresh.map((m) => m.id))], a = alertOf(ids, matches);
     if (typeof GM_notification === "function") {
-      try { GM_notification({ title: "Price Watch", text, onclick: () => window.open(a.url, "_blank") }); } catch {}
+      try { GM_notification({ title: "Price Watch", text: a.text, onclick: () => window.open(marketSearch(a.id), "_blank") }); } catch {}
     }
-    store.set("bar", [...ids]);
+    store.set("bar", ids);
   }
 
   // ---------- UI ----------
@@ -334,13 +332,22 @@
   // Alert bar, styled like Torn Oracle's export alert: on top of the page content, every Torn tab, as long as
   // the alerted item has a listing under its max; the close button hides it until the next alert
   const BAR_ID = "price-watch-bar";
-  const listingText = (a) => `${a.name}: ${money(a.price)} x${a.qty} (${a.src}${a.seller ? ", " + a.seller : ""})`;
+  // the listings of one item, grouped: count, units, price range, cost of buying them all
+  const groupText = (l) => {
+    const lo = Math.min(...l.map((x) => x.price)), hi = Math.max(...l.map((x) => x.price));
+    return `${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units · ${money(lo)}${hi > lo ? ` to ${money(hi)}` : ""}`
+      + ` · cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}`;
+  };
+  // the alert: best item first, all its listings under the max (or under the wall) grouped
+  const alertOf = (ids, list) => {
+    const a = list.filter((m) => ids.includes(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
+    return a && { ...a, text: `${a.name}: ${groupText(list.filter((m) => m.id === a.id && !!m.flip === !!a.flip))}` };
+  };
 
   function paintBar() {
     const ids = store.get("bar", []), maxOf = maxMap(), flipOn = flipSettings().cats.length > 0;
-    const a = [...store.get("matches", []).filter((m) => maxOf[m.id] != null && m.price <= maxOf[m.id]).map((m) => ({ ...m, max: maxOf[m.id] })),
-      ...(flipOn ? store.get("flips", []) : [])]
-      .filter((m) => ids.includes(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
+    const a = alertOf(ids, [...store.get("matches", []).filter((m) => maxOf[m.id] != null && m.price <= maxOf[m.id]).map((m) => ({ ...m, max: maxOf[m.id] })),
+      ...(flipOn ? store.get("flips", []) : [])]);
     let bar = document.getElementById(BAR_ID);
     if (!a) { bar?.remove(); return; }
     if (!bar) {
@@ -357,9 +364,9 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)})` : "Under max price"}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)})` : `Under max price (${money(a.max)})`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(a.url)}">${esc(listingText(a))}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}">${esc(a.text)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
@@ -479,9 +486,9 @@
     for (const o of flips) (byItem[o.id] ||= []).push(o);
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
-    const opps = groups.slice(0, 10).map((l) => { const o = l[0], top = l[l.length - 1].price;
+    const opps = groups.slice(0, 10).map((l) => { const o = l[0];
       return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a>
-        <span class="o-sub">${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units · ${money(o.price)}${top > o.price ? ` to ${money(top)}` : ""} · cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}</span></td>
+        <span class="o-sub">${groupText(l)}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
