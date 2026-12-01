@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.16
+// @version      2.17
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -509,7 +509,7 @@
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length;
     // only the walls of the opportunities shown
-    const shownWalls = withWall.filter(([id]) => byItem[id]);
+    const shownIds = new Set(groups.slice(0, 10).map((l) => l[0].id)), shownWalls = withWall.filter(([id]) => shownIds.has(id));
     const wallRows = shownWalls.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
         <td class="num">${money(w.price)}<span class="o-sub">x${w.qty} · ${pctText(w.price / mv)} of market</span></td>
         <td class="num">${arrow(walls[id].trend)}</td></tr>`; }).join("");
