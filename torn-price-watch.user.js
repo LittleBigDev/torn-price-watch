@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.5
+// @version      2.6
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -71,6 +71,8 @@
       show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000 };
   };
   const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
+  // the item market search: TornW3B Companion lists the bazaars above it
+  const marketSearch = (id) => `https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${id}`;
   const catalogItems = () => store.get("catalog", null)?.items || [];
   // margin per unit after reselling $1 under the wall: in $, or in % of the purchase price
   const flipMargin = (o, f) => (f.show === "pct" ? (o.wall - 1 - o.price) / o.price : o.wall - 1 - o.price);
@@ -262,7 +264,7 @@
       for (const l of listings) {
         // a listing must pay for the clicks: buying it, then listing it again
         if (l.price > max || (wall.price - 1 - l.price) * l.qty < flip.min) continue;
-        const m = { ...l, id, name, max, min: flip.min, wall: wall.price, flip: true };
+        const m = { ...l, url: marketSearch(id), id, name, max, min: flip.min, wall: wall.price, flip: true };
         flips.push(m);
         if (!seen[l.key]) fresh.push(m);
         seen[l.key] = now;
@@ -477,9 +479,8 @@
     for (const o of flips) (byItem[o.id] ||= []).push(o);
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
-    // the item market search: TornW3B Companion lists the bazaars above it
     const opps = groups.slice(0, 10).map((l) => { const o = l[0], top = l[l.length - 1].price;
-      return `<tr><td><a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${o.id}" target="_blank">${esc(o.name)}</a>
+      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a>
         <span class="o-sub">${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units · ${money(o.price)}${top > o.price ? ` to ${money(top)}` : ""} · cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
