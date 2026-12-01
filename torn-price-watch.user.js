@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.26.3
+// @version      2.26.4
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -380,10 +380,10 @@
   // Alert bar, styled like Torn Oracle's export alert: on top of the page content, every Torn tab, as long as
   // the alerted item has a listing under its max; the close button hides it until the next alert
   const BAR_ID = "price-watch-bar";
-  // the listings of one item, grouped: count, units, price range, cost of buying them all (sep: before the cost)
+  // the listings of one item, grouped: units, price range (several listings when it is a range), cost of buying them all (sep: before the cost)
   const groupText = (l, sep = " · ") => {
     const lo = Math.min(...l.map((x) => x.price)), hi = Math.max(...l.map((x) => x.price));
-    return `${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units ${hi > lo ? `from ${money(lo)} to ${money(hi)}` : `at ${money(lo)}`}`
+    return `${l.reduce((n, x) => n + x.qty, 0)} units ${hi > lo ? `from ${money(lo)} to ${money(hi)}` : `at ${money(lo)}`}`
       + `${sep}cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}`;
   };
   // Risks of a flip that the script can see: falling market value, a wall over the market value, a wall smaller than
