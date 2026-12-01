@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.4
+// @version      2.5
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -68,7 +68,7 @@
   const flipSettings = () => {
     const f = store.get("flip", {});
     return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5,
-      show: f.show === "pct" ? "pct" : "delta" };
+      show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000 };
   };
   const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
   const catalogItems = () => store.get("catalog", null)?.items || [];
@@ -246,7 +246,7 @@
     for (const [id, name] of list) {
       const wall = walls[id]?.wall;
       if (!wall || !(lows[id] <= flipMax(wall.price, flip))) continue;
-      const max = flipMax(wall.price, flip), kept = old.filter((f) => f.id === id && f.max === max);
+      const max = flipMax(wall.price, flip), kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
       let listings;
       // same cheapest price as at the last check: same listings, no detailed call
       if (kept.length && kept.some((f) => f.price === lows[id])) listings = kept;
@@ -260,8 +260,9 @@
         }
       }
       for (const l of listings) {
-        if (l.price > max) continue;
-        const m = { ...l, id, name, max, wall: wall.price, flip: true };
+        // a listing must pay for the clicks: buying it, then listing it again
+        if (l.price > max || (wall.price - 1 - l.price) * l.qty < flip.min) continue;
+        const m = { ...l, id, name, max, min: flip.min, wall: wall.price, flip: true };
         flips.push(m);
         if (!seen[l.key]) fresh.push(m);
         seen[l.key] = now;
@@ -323,7 +324,7 @@
     if (POLL_CHOICES.includes(d.pollSeconds)) store.set("pollSeconds", d.pollSeconds);
     if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string") && d.flip.value > 0) {
       store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value),
-        show: d.flip.show === "pct" ? "pct" : "delta" });
+        show: d.flip.show === "pct" ? "pct" : "delta", ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}) });
     }
     return "";
   }
@@ -427,6 +428,8 @@
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
           <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+        <p class="o-note">Minimum gain per listing bought ($): smaller listings are ignored, they do not pay for the clicks</p>
+        <div class="o-acts"><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <p class="o-note">Show the margin per unit in</p>
         <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
         <h4>API key</h4>
@@ -603,6 +606,10 @@
       poll(true);
     } else if (t.name === "flipValue" && Number(t.value) > 0) {
       store.set("flip", { ...flipSettings(), value: Number(t.value) });
+      render();
+      poll(true);
+    } else if (t.name === "flipMin" && Number(t.value) >= 0) {
+      store.set("flip", { ...flipSettings(), min: Number(t.value) });
       render();
       poll(true);
     } else if (t.name === "poll") store.set("pollSeconds", Number(t.value));
