@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.13
+// @version      2.14
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -517,7 +517,7 @@
       <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
         <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${withWall.length})</h4>
-      <div class="o-scroll o-list"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
+      <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}`;
   }
 
@@ -695,6 +695,8 @@
 #price-watch-panel .o-body.is-watch > .o-list, #price-watch-panel .o-body.is-flip > .o-list { flex: 1 1 auto; min-height: 110px; overflow-y: auto; }
 /* Flipping tab: its two lists share the space; the tab scrolls only when they are at their minimum */
 #price-watch-panel .o-body.is-flip { overflow-y: auto; }
+/* the opportunities are what you watch: the walls, only informative, keep a short list */
+#price-watch-panel .o-body.is-flip > .o-list.o-walls { flex: 0 1 auto; max-height: 150px; min-height: 80px; }
 #price-watch-panel .o-list thead th { position: sticky; top: 0; z-index: 1; background: var(--o-bg); }
 #price-watch-panel table { width: 100%; border-collapse: collapse; font-size: 12px; }
 #price-watch-panel th { text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--o-faint); padding: 6px 8px; border-bottom: 1px solid var(--o-line); white-space: nowrap; }
