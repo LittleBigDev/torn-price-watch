@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.12
+// @version      2.13
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -454,6 +454,7 @@
         <div class="o-acts"><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <p class="o-note">Show the margin per unit in</p>
         <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+        ${flipLog()}
         <h4>API key</h4>
         <form class="o-acts" data-form="key">
           <input type="password" name="key" placeholder="Public Only API key" value="${esc(key)}" class="o-grow">
@@ -509,7 +510,19 @@
     const wallRows = withWall.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
         <td class="num">${money(w.price)}<span class="o-sub">x${w.qty} · ${pctText(w.price / mv)} of market</span></td>
         <td class="num">${arrow(walls[id].trend)}</td></tr>`; }).join("");
-    // 7-day report of this device
+    return `
+      <h4>Categories</h4>
+      <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
+      <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
+      <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
+        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
+      ${list.length ? `<h4>Walls (${withWall.length})</h4>
+      <div class="o-scroll o-list"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
+      ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}`;
+  }
+
+  // Flipping part of the settings: the 7-day report of this device and what a wall is
+  function flipLog() {
     const obs = store.get("obs", { opps: {}, cover: {} }), typeOf = Object.fromEntries(catalogItems().map((i) => [i[0], i[3]]));
     const all = Object.values(obs.opps), byCat = {};
     for (const o of all) (byCat[typeOf[o.id] || "?"] ||= []).push(o);
@@ -522,21 +535,11 @@
       return `<tr><td>${DAYS[new Date(k + "T12:00").getDay()]} ${k.slice(5)}</td><td class="num">${(obs.cover[k] / 3600).toFixed(1)} h</td><td class="num">${n}</td></tr>`;
     }).join("");
     return `
-      <h4>Categories</h4>
-      <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
-      <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
-      <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
-        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
-      ${list.length ? `<h4>Walls (${withWall.length})</h4>
-      <div class="o-scroll o-list"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
-      ${thin.length ? `<p class="o-note"><b>Market too thin</b> (no listing stands out from its neighbours): ${thin.map(([, n]) => esc(n)).join(", ")}</p>` : ""}
-      ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}
-      <h4>Last ${OBS_DAYS} days on this device</h4>
+      <p class="o-note">Last ${OBS_DAYS} days on this device</p>
       ${catRows ? `<div class="o-scroll"><table><thead><tr><th>Category</th><th class="num">Seen</th><th class="num">Median gap</th><th class="num">Median life</th></tr></thead><tbody>${catRows}</tbody></table></div>`
         : `<p class="o-note">No opportunity seen yet.</p>`}
       ${dayRows ? `<div class="o-scroll"><table><thead><tr><th>Day</th><th class="num">Watched</th><th class="num">Seen</th></tr></thead><tbody>${dayRows}</tbody></table></div>` : ""}
-      <p class="o-note">A <b>wall</b> is the cheapest bazaar listing holding at least ${WALL_FACTOR}x the stock of its ${WALL_NEIGHBORS} nearest listings (listings over ${Math.round(WALL_CAP * 100)}% of market value are ignored). Resale target: $1 under the wall. Arrows: market value over 7 days, as on YATA. The log only covers the time a Torn tab was open on this device.</p>
-      <p class="o-note">Tips from Torn flipping guides: close your bazaar before you leave or sleep (cash on hand attracts muggers), high circulation items have thin margins, game updates move prices. Bazaar sales are slower than the item market.</p>`;
+      <p class="o-note">A <b>wall</b> is the cheapest bazaar listing holding at least ${WALL_FACTOR}x the stock of its ${WALL_NEIGHBORS} nearest listings (listings over ${Math.round(WALL_CAP * 100)}% of market value are ignored). Resale target: $1 under the wall. Arrows: market value over 7 days, as on YATA. The log only covers the time a Torn tab was open on this device.</p>`;
   }
 
   async function fillCatalog() {
