@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.29.1
+// @version      2.29.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -276,6 +276,9 @@
       if (kept.length && Math.min(...kept.map((f) => f.price)) === lows[id] && now - (kept[0].at || 0) < FLIP_TTL_MS) listings = kept;
       else {
         try { listings = (await bazaars(id, max, wall ? 2 : 1)).map((l) => ({ ...l, at: now })); } catch (e) { fail(e); flips.push(...kept); continue; }
+        // a big stack under the resale price: bought in part, the rest becomes the wall (it will at the next wall refresh)
+        const s = findWall(listings, mv);
+        if (s && s.price < ref) listings = listings.map((l) => ({ ...l, stack: l.price === s.price && l.qty === s.qty }));
         // these listings reach the wall price: if the wall is gone or half sold, recompute it first at the next check
         const top = listings.length ? listings[listings.length - 1].price : 0;
         if (wall && top >= wall.price && !listings.some((l) => l.price === wall.price && l.qty * 2 >= wall.qty)) {
@@ -406,6 +409,7 @@
   const riskOf = (o, units) => {
     const w = store.get("walls", {})[o.id], mv = marketValues()[o.id], s = wallStats(w?.h), op = oppStats(o.id), r = [], info = [];
     if (o.nowall) r.push("no wall");
+    if (store.get("flips", []).some((f) => f.id === o.id && f.stack)) r.push("big stack: the margin holds only if you buy all of it");
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
     const unstable = s.drops >= WALL_UNSTABLE;
     if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
