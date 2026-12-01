@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.29.0
+// @version      2.29.1
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -230,7 +230,8 @@
         }
       });
     }
-    const flips = flip.cats.length && lows ? await checkFlips(flip, lows, seen, fresh, fail) : [];
+    // the grouped bazaar call failed (rate limit): keep the last opportunities, the red dot tells they are not fresh
+    const flips = !flip.cats.length ? [] : lows ? await checkFlips(flip, lows, seen, fresh, fail) : store.get("flips", []);
     for (const k of Object.keys(seen)) if (Date.now() - seen[k] > SEEN_TTL_MS) delete seen[k];
     store.set("best", best);
     store.set("seen", seen);
