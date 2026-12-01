@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.8
+// @version      2.9
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -338,10 +338,23 @@
     return `${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units · ${money(lo)}${hi > lo ? ` to ${money(hi)}` : ""}`
       + ` · cost ${money(l.reduce((n, x) => n + x.price * x.qty, 0))}`;
   };
+  // Risks of a flip that the script can see: falling market value, a wall over the market value, a wall smaller than
+  // what you would buy (reselling, you would become the wall). Events and other flippers are not detectable.
+  const RISK_LABELS = { safe: "safe", neutral: "neutral", risky: "risky", very: "very risky" };
+  const riskOf = (id, units) => {
+    const w = store.get("walls", {})[id], mv = marketValues()[id], r = [];
+    if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
+    if (mv && w?.wall && w.wall.price > mv * 1.02) r.push(`wall at ${pctText(w.wall.price / mv)} of market value`);
+    if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
+    const level = r.length > 1 ? "very" : r.length ? "risky" : w?.trend == null || !mv ? "neutral" : "safe";
+    const why = r.join(" · ") || (level === "safe" ? "No risk found" : "No risk found, market value trend not loaded yet");
+    return `<span class="o-risk r-${level}" title="${esc(why)}">${RISK_LABELS[level]}</span>`;
+  };
   // the alert: best item first, all its listings under the max (or under the wall) grouped
   const alertOf = (ids, list) => {
     const a = list.filter((m) => ids.includes(m.id)).sort((x, y) => x.price / x.max - y.price / y.max)[0];
-    return a && { ...a, text: `${a.name}: ${groupText(list.filter((m) => m.id === a.id && !!m.flip === !!a.flip))}` };
+    const l = a && list.filter((m) => m.id === a.id && !!m.flip === !!a.flip);
+    return a && { ...a, text: `${a.name}: ${groupText(l)}`, units: l.reduce((n, x) => n + x.qty, 0) };
   };
 
   function paintBar() {
@@ -364,7 +377,7 @@
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)})` : `Under max price (${money(a.max)})`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)}) · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
       <a class="oa-go" href="${esc(marketSearch(a.id))}">${esc(a.text)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
@@ -487,7 +500,7 @@
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a>
+      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a> ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l)}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
@@ -685,6 +698,8 @@
 #price-watch-panel .num { text-align: right; font-variant-numeric: tabular-nums; }
 #price-watch-panel .o-sub { display: block; font-size: 10px; color: var(--o-faint); }
 #price-watch-panel .go { color: var(--o-go); font-weight: 600; }
+#price-watch-panel .o-risk, #${BAR_ID} .o-risk { font-size: 10px; font-weight: 700; text-transform: uppercase; cursor: help; }
+.o-risk.r-safe { color: #16a34a; } .o-risk.r-risky { color: #ea8a0c; } .o-risk.r-very { color: #dc2626; }
 #price-watch-panel a { color: var(--o-accent); }
 #price-watch-panel a.o-best { color: inherit; text-decoration: underline; text-decoration-color: var(--o-line); text-underline-offset: 3px; }
 #price-watch-panel a.o-best:hover { text-decoration-color: currentColor; }
