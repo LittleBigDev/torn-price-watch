@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.2
+// @version      2.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -468,11 +468,18 @@
 
   function flipTab() {
     const f = flipSettings(), walls = store.get("walls", {}), cats = [...new Set(catalogItems().map((i) => i[3]).filter((c) => c && c !== "Unused"))].sort();
-    const list = flipItems(f.cats), flips = store.get("flips", []).sort((a, b) => flipMargin(b, f) - flipMargin(a, f));
-    const opps = flips.slice(0, 10).map((o) => `<tr><td><a href="${esc(o.url)}" target="_blank">${esc(o.name)}</a><span class="o-sub">${esc(o.seller)}</span></td>
-        <td class="num go">${money(o.price)}<span class="o-sub">x${o.qty}</span></td>
+    const list = flipItems(f.cats), flips = store.get("flips", []);
+    // one row per item: its listings under the wall, sorted by the margin of the cheapest one
+    const byItem = {};
+    for (const o of flips) (byItem[o.id] ||= []).push(o);
+    const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
+      .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
+    // the item market search: TornW3B Companion lists the bazaars above it
+    const opps = groups.slice(0, 10).map((l) => { const o = l[0], top = l[l.length - 1].price;
+      return `<tr><td><a href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${o.id}" target="_blank">${esc(o.name)}</a>
+        <span class="o-sub">${l.length} listing${l.length > 1 ? "s" : ""} · ${l.reduce((n, x) => n + x.qty, 0)} units · ${money(o.price)}${top > o.price ? ` to ${money(top)}` : ""}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
-        <td class="num">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money((o.wall - 1 - o.price) * o.qty)}</span></td></tr>`).join("");
+        <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length;
     const wallRows = withWall.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
@@ -493,9 +500,9 @@
     return `
       <h4>Categories</h4>
       <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
-      <h4>Opportunities${flips.length ? ` (${flips.length})` : ""}</h4>
-      <div class="o-scroll"><table><thead><tr><th>Item</th><th class="num">Price</th><th class="num">Wall</th><th class="num">Margin / unit</th></tr></thead>
-        <tbody>${opps || `<tr><td colspan="4" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
+      <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
+      <div class="o-scroll"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
+        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${withWall.length})</h4>
       <div class="o-scroll"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
       ${thin.length ? `<p class="o-note"><b>Market too thin</b> (no listing stands out from its neighbours): ${thin.map(([, n]) => esc(n)).join(", ")}</p>` : ""}
