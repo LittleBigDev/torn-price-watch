@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.11
+// @version      2.12
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -443,7 +443,7 @@
         <button class="o-tab ${tab === "watch" ? "is-on" : ""}" data-tab="watch">Watch</button>
         <button class="o-tab ${tab === "flip" ? "is-on" : ""}" data-tab="flip">Flipping</button>
         <button class="o-tab ${tab === "settings" ? "is-on" : ""}" data-tab="settings">Settings</button></div>
-      <div class="o-body${tab === "watch" ? " is-watch" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
+      <div class="o-body${tab === "watch" ? " is-watch" : tab === "flip" ? " is-flip" : ""}">${tab === "flip" ? flipTab() : tab === "settings" ? `
         <h4>Check every</h4>
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
         <h4>Flipping</h4>
@@ -525,10 +525,10 @@
       <h4>Categories</h4>
       <div class="o-cats">${cats.map((c) => `<label><input type="checkbox" name="cat" value="${esc(c)}"${f.cats.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="o-note">Loading items…</span>`}</div>
       <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
-      <div class="o-scroll"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
+      <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
         <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${withWall.length})</h4>
-      <div class="o-scroll"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
+      <div class="o-scroll o-list"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
       ${thin.length ? `<p class="o-note"><b>Market too thin</b> (no listing stands out from its neighbours): ${thin.map(([, n]) => esc(n)).join(", ")}</p>` : ""}
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}
       <h4>Last ${OBS_DAYS} days on this device</h4>
@@ -687,9 +687,11 @@
 #price-watch-panel h4 { margin: 14px 0 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--o-faint); }
 #price-watch-panel .o-scroll { overflow-x: auto; }
 /* Watch tab: only the watched list scrolls, the rest stays in view */
-#price-watch-panel .o-body.is-watch { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-#price-watch-panel .o-body.is-watch > * { flex: 0 0 auto; }
-#price-watch-panel .o-body.is-watch > .o-list { flex: 1 1 auto; min-height: 110px; overflow-y: auto; }
+#price-watch-panel .o-body.is-watch, #price-watch-panel .o-body.is-flip { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#price-watch-panel .o-body.is-watch > *, #price-watch-panel .o-body.is-flip > * { flex: 0 0 auto; }
+#price-watch-panel .o-body.is-watch > .o-list, #price-watch-panel .o-body.is-flip > .o-list { flex: 1 1 auto; min-height: 110px; overflow-y: auto; }
+/* Flipping tab: its two lists share the space; the tab scrolls only when they are at their minimum */
+#price-watch-panel .o-body.is-flip { overflow-y: auto; }
 #price-watch-panel .o-list thead th { position: sticky; top: 0; z-index: 1; background: var(--o-bg); }
 #price-watch-panel table { width: 100%; border-collapse: collapse; font-size: 12px; }
 #price-watch-panel th { text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--o-faint); padding: 6px 8px; border-bottom: 1px solid var(--o-line); white-space: nowrap; }
