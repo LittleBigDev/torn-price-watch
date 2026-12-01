@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.28.1
+// @version      2.28.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -600,7 +600,7 @@
     return `
       <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
       <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
-        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick watched categories in Settings."}</td></tr>`}</tbody></table></div>
+        <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing to buy right now." : "Pick watched categories in Settings."}</td></tr>`}</tbody></table></div>
       ${list.length ? `<h4>Walls (${shownWalls.length})</h4>
       <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No opportunity right now.</td></tr>`}</tbody></table></div>
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}
