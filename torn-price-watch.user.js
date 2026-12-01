@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.15
+// @version      2.16
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -508,7 +508,9 @@
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
     const pending = list.length - withWall.length - thin.length;
-    const wallRows = withWall.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
+    // only the walls of the opportunities shown
+    const shownWalls = withWall.filter(([id]) => byItem[id]);
+    const wallRows = shownWalls.map(([id, name, mv]) => { const w = walls[id].wall; return `<tr><td>${esc(name)}</td>
         <td class="num">${money(w.price)}<span class="o-sub">x${w.qty} · ${pctText(w.price / mv)} of market</span></td>
         <td class="num">${arrow(walls[id].trend)}</td></tr>`; }).join("");
     return `
@@ -517,8 +519,8 @@
       <h4>Opportunities${groups.length ? ` (${groups.length})` : ""}</h4>
       <div class="o-scroll o-list"><table><thead><tr><th>Item</th><th class="num">Wall</th><th class="num">Best margin / unit</th></tr></thead>
         <tbody>${opps || `<tr><td colspan="3" class="o-empty">${f.cats.length ? "Nothing under a wall right now." : "Pick categories to watch."}</td></tr>`}</tbody></table></div>
-      ${list.length ? `<h4>Walls (${withWall.length})</h4>
-      <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No wall found yet.</td></tr>`}</tbody></table></div>
+      ${list.length ? `<h4>Walls (${shownWalls.length})</h4>
+      <div class="o-scroll o-list o-walls"><table><tbody>${wallRows || `<tr><td class="o-empty">No opportunity right now.</td></tr>`}</tbody></table></div>
       ${pending ? `<p class="o-note">${pending} items not analysed yet (${WALLS_PER_CHECK} per check).</p>` : ""}` : ""}`;
   }
 
