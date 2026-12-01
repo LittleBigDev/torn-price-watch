@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.18
+// @version      2.19
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -30,7 +30,8 @@
   // WALL_NEIGHBORS nearest listings, among listings under WALL_CAP x market value (above, it is parked stock)
   const WALL_FACTOR = 5, WALL_NEIGHBORS = 10, WALL_CAP = 1.10;
   const WALL_TTL_MS = 10 * 60e3;    // a wall holds by definition: refreshed every 10 min, a few items per check
-  const WALLS_PER_CHECK = 3;        // weav3r rate-limits (Cloudflare 1015): keep the calls per check low
+  const WALLS_PER_CHECK = 3;
+  const FLIP_TTL_MS = 2 * 60e3;     // listings under a wall are fetched again at least this often        // weav3r rate-limits (Cloudflare 1015): keep the calls per check low
   const TREND_TTL_MS = 24 * 3600e3; // market value trend over 7 days, from the daily item history
   const OBS_DAYS = 7;               // the opportunity log keeps a full week: weekdays and weekends differ
 
@@ -250,10 +251,11 @@
       if (!wall || !(lows[id] <= flipMax(wall.price, flip))) continue;
       const max = flipMax(wall.price, flip), kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
       let listings;
-      // same cheapest price as at the last check: same listings, no detailed call
-      if (kept.length && kept.some((f) => f.price === lows[id])) listings = kept;
+      // same cheapest price as at the last check, fetched less than 2 min ago: same listings, no detailed call.
+      // A partial buy does not change the cheapest price, hence the 2 min.
+      if (kept.length && Math.min(...kept.map((f) => f.price)) === lows[id] && now - (kept[0].at || 0) < FLIP_TTL_MS) listings = kept;
       else {
-        try { listings = await bazaars(id, max, 2); } catch (e) { fail(e); flips.push(...kept); continue; }
+        try { listings = (await bazaars(id, max, 2)).map((l) => ({ ...l, at: now })); } catch (e) { fail(e); flips.push(...kept); continue; }
         // these listings reach the wall price: if the wall is gone or half sold, recompute it first at the next check
         const top = listings.length ? listings[listings.length - 1].price : 0;
         if (top >= wall.price && !listings.some((l) => l.price === wall.price && l.qty * 2 >= wall.qty)) {
