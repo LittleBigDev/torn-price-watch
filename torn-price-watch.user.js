@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.26.4
+// @version      2.26.5
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -28,7 +28,8 @@
   const CATALOG_TTL_MS = 24 * 3600e3;  // market values move daily
   // Flipping: a wall is the cheapest bazaar listing holding at least WALL_FACTOR times the average stock of its
   // WALL_NEIGHBORS nearest listings, among listings under WALL_CAP x market value (above, it is parked stock)
-  const WALL_FACTOR = 5, WALL_NEIGHBORS = 10, WALL_CAP = 1.10;
+  const WALL_FACTOR = 5, WALL_NEIGHBORS = 10, WALL_CAP = 1.05;
+  const BUY_MAX_MV = 0.98;          // a listing at the market price is no bargain, whatever the wall: buy at most 98% of market value
   const WALL_TTL_MS = 10 * 60e3;    // a wall holds by definition: refreshed every 10 min, a few items per check
   const WALLS_PER_CHECK = 3;
   const FLIP_TTL_MS = 2 * 60e3;     // listings under a wall are fetched again at least this often        // weav3r rate-limits (Cloudflare 1015): keep the calls per check low
@@ -40,7 +41,7 @@
   const WALL_DROP = 0.05, WALL_UNSTABLE = 2;  // a wall that fell by over 5% at least twice in 7 days is unstable
   const RESELL_SLOW_H = 6;          // reselling your units at the wall would take longer than this
   const IGNORED_H = 3;              // listings under the wall that stay this long: other flippers do not trust the wall
-  const MV_OVER = 1.05, MV_OVER_SOFT = 1.02;  // wall over market value: a risk over 105%, or over 102% when it is unstable
+  const MV_OVER_SOFT = 1.02;        // an unstable wall over 102% of market value: one more risk (walls over WALL_CAP are ignored)
   const GAP_UNUSUAL = 0.05;         // a gap this far above the usual gap of the item: a bargain, or a wall about to fall
 
   const store = {
@@ -255,10 +256,11 @@
     for (const k of Object.keys(walls)) if (!list.some(([id]) => String(id) === k)) delete walls[k];
     store.set("walls", walls);
     const flips = [];
-    for (const [id, name] of list) {
+    for (const [id, name, mv] of list) {
       const wall = walls[id]?.wall;
-      if (!wall || !(lows[id] <= flipMax(wall.price, flip))) continue;
-      const max = flipMax(wall.price, flip), kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
+      const max = wall && Math.min(flipMax(wall.price, flip), Math.floor(mv * BUY_MAX_MV));
+      if (!wall || !(lows[id] <= max)) continue;
+      const kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
       let listings;
       // same cheapest price as at the last check, fetched less than 2 min ago: same listings, no detailed call.
       // A partial buy does not change the cheapest price, hence the 2 min.
@@ -396,7 +398,7 @@
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
     const unstable = s.drops >= WALL_UNSTABLE;
     if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
-    if (mv && w?.wall && (w.wall.price > mv * MV_OVER || (unstable && w.wall.price > mv * MV_OVER_SOFT))) r.push(`wall ${pctText(w.wall.price / mv - 1)} above market value`);
+    if (mv && w?.wall && unstable && w.wall.price > mv * MV_OVER_SOFT) r.push(`wall ${pctText(w.wall.price / mv - 1)} above market value`);
     if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
     if (s.rate != null) {
       const t = s.rate ? units / s.rate : Infinity, txt = s.rate ? `~${duration(t * 3600e3)} to resell ${units} at the wall` : `no sale at the wall in ${s.hours.toFixed(1)} h watched`;
