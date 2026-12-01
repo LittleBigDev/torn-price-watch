@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.28.3
+// @version      2.29.0
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -73,21 +73,22 @@
 
   // ---------- flipping: buy under a bazaar wall, resell just under it ----------
 
-  const FLIP_MODES = [["pct", "%", "Percent under the wall"], ["delta", "$", "Dollars under the wall"]];
+  // margin: minimum margin in % of the purchase price, against the reference resale (see resaleOf)
   const flipSettings = () => {
     const f = store.get("flip", {});
-    return { cats: Array.isArray(f.cats) ? f.cats : [], mode: f.mode === "delta" ? "delta" : "pct", value: f.value > 0 ? f.value : 5,
-      show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000,
-      // a listing at the market price is no bargain, whatever the wall: shown only at this % of market value or less
-      buy: Number.isFinite(f.buy) ? f.buy : 98 };
+    return { cats: Array.isArray(f.cats) ? f.cats : [], margin: f.margin >= 0 ? f.margin : 5,
+      show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000 };
   };
-  const flipMax = (wall, f) => Math.floor(f.mode === "pct" ? wall * (1 - f.value / 100) : wall - f.value);
+  // Reference resale: $1 under the wall, never over the market value (a wall over it is a seller nobody follows);
+  // the market value when there is no wall
+  const resaleOf = (wall, mv) => (wall ? Math.min(wall.price - 1, mv) : mv);
+  // highest purchase price that leaves the minimum margin (included)
+  const flipMax = (ref, f) => Math.floor(ref / (1 + f.margin / 100) + 1e-6);
   // the item market search: TornW3B Companion lists the bazaars above it
   const marketSearch = (id) => `https://www.torn.com/page.php?sid=ItemMarket#/market/view=search&itemID=${id}`;
   const catalogItems = () => store.get("catalog", null)?.items || [];
-  // margin per unit after reselling $1 under the wall: in $, or in % of the purchase price
-  // reference resale: $1 under the wall, or the market value when there is no wall
-  const resale = (o) => (o.nowall ? o.wall : o.wall - 1);
+  // margin per unit at the reference resale: in $, or in % of the purchase price
+  const resale = (o) => o.ref;
   const flipMargin = (o, f) => (f.show === "pct" ? (resale(o) - o.price) / o.price : resale(o) - o.price);
   const flipItems = (cats) => catalogItems().filter(([, , mv, type]) => mv > 0 && cats.includes(type));
 
@@ -263,9 +264,9 @@
       let wall = walls[id]?.wall;
       // a wall computed before the market value moved, or with an older cap: unused, and recomputed first
       if (wall && wall.price > mv * WALL_CAP) { wall = null; walls[id].t = 0; store.set("walls", walls); }
-      // no wall (thin market, no big stack): any listing under the buy threshold, margin against the market value
+      // no wall (thin market, no big stack): margin against the market value
       const nowall = !wall && !!walls[id] && !walls[id].wall;
-      const cap = Math.floor(mv * flip.buy / 100 + 1e-6), max = wall ? Math.min(flipMax(wall.price, flip), cap) : cap;
+      const ref = resaleOf(wall, mv), max = flipMax(ref, flip);
       if ((!wall && !nowall) || !(lows[id] <= max)) continue;
       const kept = old.filter((f) => f.id === id && f.max === max && f.min === flip.min);
       let listings;
@@ -281,10 +282,9 @@
           store.set("walls", walls);
         }
       }
-      const ref = wall ? wall.price : mv;
       for (const l of listings) {
         // a listing must pay for the clicks: buying it, then listing it again
-        const m = { ...l, url: marketSearch(id), id, name, max, min: flip.min, wall: ref, nowall, flip: true };
+        const m = { ...l, url: marketSearch(id), id, name, max, min: flip.min, wall: wall ? wall.price : mv, ref, nowall, flip: true };
         if (l.price > max || resale(m) - l.price < flip.min / l.qty) continue;
         flips.push(m);
         if (!seen[l.key]) fresh.push(m);
@@ -380,10 +380,9 @@
     }
     store.set("items", items.map((i) => ({ id: i.id, name: i.name, mode: i.mode, value: Number(i.value) })));
     if (POLL_CHOICES.includes(d.pollSeconds)) store.set("pollSeconds", d.pollSeconds);
-    if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string") && d.flip.value > 0) {
-      store.set("flip", { cats: d.flip.cats, mode: d.flip.mode === "delta" ? "delta" : "pct", value: Number(d.flip.value),
-        show: d.flip.show === "pct" ? "pct" : "delta", ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}),
-        ...(Number.isFinite(d.flip.buy) ? { buy: d.flip.buy } : {}) });
+    if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string")) {
+      store.set("flip", { cats: d.flip.cats, show: d.flip.show === "pct" ? "pct" : "delta",
+        ...(d.flip.margin >= 0 ? { margin: Number(d.flip.margin) } : {}), ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}) });
     }
     return "";
   }
@@ -530,9 +529,7 @@
         <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note o-first">Watched categories</p>
         ${categoryBoxes()}
-        <div class="o-row"><span>Alert under the wall by</span><span class="o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
-          <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></span></div>
-        <div class="o-row"><span>Show only under (% of market value)</span><input type="number" class="o-flipv" name="flipBuy" value="${flipSettings().buy}" step="any"></div>
+        <div class="o-row" title="Resale $1 under the wall, never over the market value (the market value when there is no wall)"><span>Minimum margin (%)</span><input type="number" class="o-flipv" name="flipMargin" value="${flipSettings().margin}" step="any" min="0"></div>
         <div class="o-row" title="Smaller listings are ignored: they do not pay for the clicks"><span>Minimum gain per listing ($)</span><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <div class="o-row"><span>Show the margin per unit in</span><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
         </div>
@@ -622,7 +619,6 @@
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
-    else if (b.dataset.fmode) { store.set("flip", { ...flipSettings(), mode: b.dataset.fmode }); render(); poll(true); }
     else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
     else if (b.dataset.mode && b.dataset.id === "add") {
       // no re-render: it would clear what is typed in the form
@@ -693,12 +689,8 @@
       store.set("flip", { ...f, cats: t.checked ? [...new Set([...f.cats, t.value])] : f.cats.filter((c) => c !== t.value) });
       render();
       poll(true);
-    } else if (t.name === "flipValue" && Number(t.value) > 0) {
-      store.set("flip", { ...flipSettings(), value: Number(t.value) });
-      render();
-      poll(true);
-    } else if (t.name === "flipBuy" && t.value !== "" && Number.isFinite(Number(t.value))) {
-      store.set("flip", { ...flipSettings(), buy: Number(t.value) });
+    } else if (t.name === "flipMargin" && t.value !== "" && Number(t.value) >= 0) {
+      store.set("flip", { ...flipSettings(), margin: Number(t.value) });
       render();
       poll(true);
     } else if (t.name === "flipMin" && Number(t.value) >= 0) {
