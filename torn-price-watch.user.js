@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.26.1
+// @version      2.26.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -514,9 +514,9 @@
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
         <label class="o-check"><input type="checkbox" name="notify"${store.get("notify", true) ? " checked" : ""}> Enable notifications</label>
         <p class="o-note">Unchecked: no alert bar and no browser notification. Checks and the flipping log go on.</p></div>
-        <div class="o-sec"><h4>Watched categories</h4>
-        ${categoryBoxes()}</div>
         <div class="o-sec"><h4>Flipping</h4>
+        <p class="o-note o-first">Watched categories</p>
+        ${categoryBoxes()}
         <p class="o-note">Alert under the wall by</p>
         <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
           <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
@@ -818,6 +818,7 @@
 #price-watch-panel h4.o-h-pick { display: flex; align-items: center; gap: 8px; }
 #price-watch-panel h4.o-h-pick select { flex: 0 1 auto; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--o-text); }
 #price-watch-panel .o-note { margin: 10px 0 0; font-size: 11px; color: var(--o-dim); }
+#price-watch-panel .o-note.o-first { margin: 0 0 6px; }
 #price-watch-panel .o-banner { margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; background: var(--o-bad-soft); color: var(--o-bad); font-size: 12px; }
 #${LAUNCHER_ID} { list-style: none; display: inline-flex; width: 34px; height: 34px; margin: 0; padding: 0; background: none; }
 #${LAUNCHER_ID}.is-floating { position: fixed; right: 18px; bottom: 18px; z-index: 2147483645; }
