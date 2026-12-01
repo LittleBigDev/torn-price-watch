@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.10
+// @version      2.11
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -500,7 +500,7 @@
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a> ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
+      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a> · ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l)}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
