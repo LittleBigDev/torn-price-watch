@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.27.2
+// @version      2.27.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -521,14 +521,11 @@
         <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note o-first">Watched categories</p>
         ${categoryBoxes()}
-        <p class="o-note">Alert under the wall by</p>
-        <div class="o-acts o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
-          <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
-        <div class="o-acts o-mode">Show only under <input type="number" class="o-flipv" name="flipBuy" value="${flipSettings().buy}" step="any"> % of market value</div>
-        <p class="o-note">Minimum gain per listing bought ($): smaller listings are ignored, they do not pay for the clicks</p>
-        <div class="o-acts"><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
-        <p class="o-note">Show the margin per unit in</p>
-        <div class="o-acts o-mode"><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+        <div class="o-row"><span>Alert under the wall by</span><span class="o-mode"><input type="number" class="o-flipv" name="flipValue" value="${flipSettings().value}" step="any" min="0">
+          <span class="o-seg">${FLIP_MODES.map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().mode ? "is-on" : ""}" data-fmode="${k}" title="${tip}">${label}</button>`).join("")}</span></span></div>
+        <div class="o-row"><span>Show only under (% of market value)</span><input type="number" class="o-flipv" name="flipBuy" value="${flipSettings().buy}" step="any"></div>
+        <div class="o-row" title="Smaller listings are ignored: they do not pay for the clicks"><span>Minimum gain per listing ($)</span><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
+        <div class="o-row"><span>Show the margin per unit in</span><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
         </div>
         <div class="o-sec"><h4>API key</h4>
         <form class="o-acts" data-form="key">
@@ -828,6 +825,8 @@
 #price-watch-panel h4.o-h-pick select { flex: 0 1 auto; min-width: 0; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600; color: var(--o-text); }
 #price-watch-panel .o-note { margin: 10px 0 0; font-size: 11px; color: var(--o-dim); }
 #price-watch-panel .o-note.o-first { margin: 0 0 6px; }
+/* Settings: one line per setting, label on the left, field on the right */
+#price-watch-panel .o-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 11px; color: var(--o-dim); }
 #price-watch-panel .o-banner { margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; background: var(--o-bad-soft); color: var(--o-bad); font-size: 12px; }
 #${LAUNCHER_ID} { list-style: none; display: inline-flex; width: 34px; height: 34px; margin: 0; padding: 0; background: none; }
 #${LAUNCHER_ID}.is-floating { position: fixed; right: 18px; bottom: 18px; z-index: 2147483645; }
