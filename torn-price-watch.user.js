@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.17
+// @version      2.18
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -379,7 +379,7 @@
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
         <span class="oa-note">${a.flip ? `Flip: ${pctText(1 - a.price / a.wall)} under the wall (${money(a.wall)}) · ${riskOf(a.id, a.units)}` : `Under max price (${money(a.max)})`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(marketSearch(a.id))}">${esc(a.text)}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
@@ -430,7 +430,7 @@
         <td class="num ${hit(b.im)}">${cell(b.im)}</td><td class="num ${hit(b.bz)}">${cell(b.bz)}</td>
         <td><button class="o-icon" data-del="${it.id}" title="Remove">✕</button></td></tr>`;
     }).join("");
-    const alertRows = matches.slice(0, 5).map((a) => `<tr><td><a href="${esc(a.url)}" target="_blank">${a.src}</a>
+    const alertRows = matches.slice(0, 5).map((a) => `<tr><td><a href="${esc(a.url)}">${a.src}</a>
         <span class="o-sub">${a.seller ? esc(a.seller) : "Item market"}</span></td>
         <td class="num go">${money(a.price)}</td><td class="num">x${a.qty}</td></tr>`).join("");
     panel.innerHTML = `
@@ -502,7 +502,7 @@
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr><td><a href="${esc(marketSearch(o.id))}" target="_blank">${esc(o.name)}</a> · ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
+      return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o.id, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l)}</span></td>
         <td class="num">${money(o.wall)}<span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (x.wall - 1 - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
