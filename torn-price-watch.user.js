@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.29.3
+// @version      2.29.4
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -409,18 +409,24 @@
   const riskOf = (o, units) => {
     const w = store.get("walls", {})[o.id], mv = marketValues()[o.id], s = wallStats(w?.h), op = oppStats(o.id), r = [], info = [];
     if (o.nowall) r.push("no wall");
-    if (store.get("flips", []).some((f) => f.id === o.id && f.stack)) r.push("big stack: the margin holds only if you buy all of it");
+    // a big stack under the wall says it all: the other wall risks follow from it
+    const stack = store.get("flips", []).some((f) => f.id === o.id && f.stack);
+    if (stack) r.push("this might be the new wall");
     if (w?.trend != null && w.trend < -0.03) r.push(`market value ${pctText(w.trend)} over 7 days`);
     const unstable = s.drops >= WALL_UNSTABLE;
-    if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
-    if (mv && w?.wall && unstable && w.wall.price > mv * MV_OVER_SOFT) r.push(`wall ${pctText(w.wall.price / mv - 1)} above market value`);
-    if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
-    if (s.rate != null) {
-      const t = s.rate ? units / s.rate : Infinity, txt = s.rate ? `~${duration(t * 3600e3)} to resell ${units} at the wall` : `no sale at the wall in ${s.hours.toFixed(1)} h watched`;
-      (t > RESELL_SLOW_H ? r : info).push(txt);
+    if (stack) {
+      if (mv && w?.wall && w.wall.price > mv * MV_OVER_SOFT) r.push(`next wall ${pctText(w.wall.price / mv - 1)} above market value`);
+    } else {
+      if (unstable) r.push(`wall fell ${s.drops}x this week (down to ${pctText(s.worst)})`);
+      if (mv && w?.wall && unstable && w.wall.price > mv * MV_OVER_SOFT) r.push(`wall ${pctText(w.wall.price / mv - 1)} above market value`);
+      if (w?.wall && w.wall.qty < units) r.push(`wall of ${w.wall.qty} units, fewer than the ${units} you would buy`);
+      if (s.rate != null) {
+        const t = s.rate ? units / s.rate : Infinity, txt = s.rate ? `~${duration(t * 3600e3)} to resell ${units} at the wall` : `no sale at the wall in ${s.hours.toFixed(1)} h watched`;
+        (t > RESELL_SLOW_H ? r : info).push(txt);
+      }
+      if (op.n >= OBS_MIN && op.life > IGNORED_H * 3600e3) r.push(`flippers leave it: listings under the wall last ${duration(op.life)}`);
+      if (op.n >= OBS_MIN && o.wall && 1 - o.price / o.wall - op.gap > GAP_UNUSUAL) r.push(`gap ${pctText(1 - o.price / o.wall)} vs usual ${pctText(op.gap)}`);
     }
-    if (op.n >= OBS_MIN && op.life > IGNORED_H * 3600e3) r.push(`flippers leave it: listings under the wall last ${duration(op.life)}`);
-    if (op.n >= OBS_MIN && o.wall && 1 - o.price / o.wall - op.gap > GAP_UNUSUAL) r.push(`gap ${pctText(1 - o.price / o.wall)} vs usual ${pctText(op.gap)}`);
     const level = r.length > 1 ? "very" : r.length ? "risky" : w?.trend == null || !mv ? "neutral" : "safe";
     const why = [r.join(" · ") || (level === "safe" ? "No risk found" : "No risk found, market value trend not loaded yet"), ...info].join(" · ");
     // contested: not a risk of loss, a listing you will often miss
