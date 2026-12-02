@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.29.4
+// @version      2.29.5
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -577,7 +577,7 @@
     fillCatalog();
   }
 
-  const arrow = (t) => (t == null ? "" : `<span style="color: var(${t < -0.03 ? "--o-bad" : t > 0.03 ? "--o-go" : "--o-faint"})" title="Market value over 7 days: ${t >= 0 ? "+" : ""}${pctText(t)}">${t < -0.03 ? "↓" : t > 0.03 ? "↑" : "→"}</span>`);
+  const arrow = (t) => (t == null ? "" : `<span style="font-size: 14px; font-weight: bold; color: var(${t < -0.03 ? "--o-bad" : t > 0.03 ? "--o-go" : "--o-faint"})" title="Market value over 7 days: ${t >= 0 ? "+" : ""}${pctText(t)}">${t < -0.03 ? "↓" : t > 0.03 ? "↑" : "→"}</span>`);
 
   // Categories whose walls are searched for flips (Settings)
   function categoryBoxes() {
