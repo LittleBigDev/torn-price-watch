@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.30.1
+// @version      2.30.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -466,13 +466,16 @@
     if (!bar) {
       bar = document.createElement("div");
       bar.id = BAR_ID;
-      bar.addEventListener("click", (e) => {
+      const onBar = (e) => {
         const go = e.target.closest("[data-read]");
         if (go) { markRead(Number(go.dataset.read)); render(); return; }
         if (!e.target.closest("[data-close]")) return;
         store.set("bar", []);
         paintBar();
-      });
+      };
+      bar.addEventListener("click", onBar);
+      // middle click opens a new tab without a click event: it marks the item as seen too
+      bar.addEventListener("auxclick", (e) => e.button === 1 && e.target.closest("[data-read]") && onBar(e));
     }
     const wrap = document.querySelector(".content-wrapper");
     if (wrap) { if (wrap.firstChild !== bar) wrap.insertBefore(bar, wrap.firstChild); }
@@ -481,7 +484,7 @@
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
         <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under ${a.nowall ? "market value" : "the wall"} (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank" data-read="${a.id}">${esc(a.text + a.margin)}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}" data-read="${a.id}">${esc(a.text + a.margin)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
@@ -506,6 +509,7 @@
       panel.id = "price-watch-panel";
       document.body.appendChild(panel);
       panel.addEventListener("click", onClick);
+      panel.addEventListener("auxclick", (e) => e.button === 1 && e.target.closest("[data-read]") && onClick(e));
       panel.addEventListener("submit", onSubmit);
       panel.addEventListener("change", onChange);
       panel.addEventListener("input", (e) => { if (e.target.name === "share") shareText = e.target.value; });
