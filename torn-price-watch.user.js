@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.30.0
+// @version      2.30.1
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -449,6 +449,14 @@
     return { ...a, text: `${a.name}: ${groupText(l)}`, margin, units: l.reduce((n, x) => n + x.qty, 0) };
   };
 
+  // an item clicked (panel row or alert): its opportunities are seen, the alert moves on to the next item
+  function markRead(id) {
+    const read = new Set(store.get("flips", []).filter((f) => f.id === id).map((f) => f.key));
+    store.set("unread", store.get("unread", []).filter((k) => !read.has(k)));
+    store.set("bar", store.get("bar", []).filter((i) => i !== id));
+    paintBar();
+  }
+
   function paintBar() {
     const ids = store.get("notify", true) ? store.get("bar", []) : [], maxOf = maxMap(), flipOn = flipSettings().cats.length > 0;
     const a = alertOf(ids, [...store.get("matches", []).filter((m) => maxOf[m.id] != null && m.price <= maxOf[m.id]).map((m) => ({ ...m, max: maxOf[m.id] })),
@@ -459,6 +467,8 @@
       bar = document.createElement("div");
       bar.id = BAR_ID;
       bar.addEventListener("click", (e) => {
+        const go = e.target.closest("[data-read]");
+        if (go) { markRead(Number(go.dataset.read)); render(); return; }
         if (!e.target.closest("[data-close]")) return;
         store.set("bar", []);
         paintBar();
@@ -471,7 +481,7 @@
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
         <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under ${a.nowall ? "market value" : "the wall"} (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank">${esc(a.text + a.margin)}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}" target="_blank" data-read="${a.id}">${esc(a.text + a.margin)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
@@ -633,8 +643,7 @@
   function onClick(e) {
     const a = e.target.closest("[data-read]");
     if (a) {
-      const id = Number(a.dataset.read), read = new Set(store.get("flips", []).filter((f) => f.id === id).map((f) => f.key));
-      store.set("unread", store.get("unread", []).filter((k) => !read.has(k)));
+      markRead(Number(a.dataset.read));
       a.closest("tr").classList.remove("is-new");
       return;
     }
