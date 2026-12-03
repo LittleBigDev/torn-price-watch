@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.29.5
+// @version      2.30.0
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -238,6 +238,9 @@
     store.set("error", error);
     store.set("matches", matches);
     store.set("flips", flips);
+    // new opportunities stay highlighted until their item is clicked
+    const keys = new Set(flips.map((f) => f.key));
+    store.set("unread", [...store.get("unread", []).filter((k) => keys.has(k)), ...fresh.filter((m) => m.flip).map((m) => m.key)]);
     if (flip.cats.length && lows) observe(flips);
     if (fresh.length) notify(fresh, [...matches, ...flips]);
     busy = false;
@@ -593,8 +596,9 @@
     for (const o of flips) (byItem[o.id] ||= []).push(o);
     const groups = Object.values(byItem).map((l) => l.sort((a, b) => a.price - b.price))
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
+    const unread = new Set(store.get("unread", []));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr><td><a href="${esc(marketSearch(o.id))}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
+      return `<tr${l.some((x) => unread.has(x.key)) ? ' class="is-new"' : ""}><td><a href="${esc(marketSearch(o.id))}" data-read="${o.id}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l, "<br>")}</span></td>
         <td class="num"><span title="${o.nowall ? "No wall: market value" : "Wall: the cheapest big stack in bazaars"}">${money(o.wall)}</span><span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (resale(x) - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
@@ -627,6 +631,13 @@
   }
 
   function onClick(e) {
+    const a = e.target.closest("[data-read]");
+    if (a) {
+      const id = Number(a.dataset.read), read = new Set(store.get("flips", []).filter((f) => f.id === id).map((f) => f.key));
+      store.set("unread", store.get("unread", []).filter((k) => !read.has(k)));
+      a.closest("tr").classList.remove("is-new");
+      return;
+    }
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
@@ -781,6 +792,7 @@
 #price-watch-panel .num { text-align: right; font-variant-numeric: tabular-nums; }
 #price-watch-panel .o-sub { display: block; font-size: 10px; color: var(--o-faint); }
 #price-watch-panel .go { color: var(--o-go); font-weight: 600; }
+#price-watch-panel tr.is-new td { background: rgba(16, 185, 129, .12); }
 #price-watch-panel .o-risk, #${BAR_ID} .o-risk { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 999px;
   font-size: 10px; font-weight: 700; line-height: 16px; text-transform: uppercase; white-space: nowrap; vertical-align: middle; cursor: help; }
 #price-watch-panel .o-risk.r-safe, #${BAR_ID} .o-risk.r-safe { color: #16a34a; }
