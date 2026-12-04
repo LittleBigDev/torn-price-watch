@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.30.2
+// @version      2.30.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -444,8 +444,10 @@
     if (!a) return a;
     // margin: resale $1 under the wall for a flip, at market value for a watch; per unit (in $ or %, as set) and in total
     const ref = a.flip ? resale(a) : marketValues()[a.id], f = flipSettings();
-    const margin = ref ? ` · margin ${f.show === "pct" ? pctText((ref - a.price) / a.price) : money(ref - a.price)}`
-      + ` · total ${money(l.reduce((n, x) => n + (ref - x.price) * x.qty, 0))}` : "";
+    // HTML: only the figures are highlighted
+    const hi = (v) => `<strong class="oa-margin">${esc(v)}</strong>`;
+    const margin = ref ? `margin ${hi(f.show === "pct" ? pctText((ref - a.price) / a.price) : money(ref - a.price))}`
+      + ` · total ${hi(money(l.reduce((n, x) => n + (ref - x.price) * x.qty, 0)))}` : "";
     return { ...a, text: `${a.name}: ${groupText(l)}`, margin, units: l.reduce((n, x) => n + x.qty, 0) };
   };
 
@@ -481,10 +483,12 @@
     if (wrap) { if (wrap.firstChild !== bar) wrap.insertBefore(bar, wrap.firstChild); }
     else if (!bar.isConnected) document.body.prepend(bar);
     bar.classList.toggle("o-dark", document.body.classList.contains("dark-mode"));
+    // margin and total in the line above the button, before the risk label
+    const margin = a.margin ? ` · ${a.margin}` : "";
     const html = `<div class="oa-line"><span class="oa-brand">Price Watch</span>
-        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under ${a.nowall ? "market value" : "the wall"} (${money(a.wall)}) · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${a.margin ? " · margin vs market value" : ""}`}</span>
+        <span class="oa-note">${a.flip ? `Flip: ${flipSettings().show === "pct" ? pctText(1 - a.price / a.wall) : money(a.wall - a.price)} under ${a.nowall ? "market value" : "the wall"} (${money(a.wall)})${margin} · ${riskOf(a, a.units)}` : `Under max price (${money(a.max)})${margin}${a.margin ? " vs market value" : ""}`}</span>
         <button type="button" class="oa-x" data-close title="Hide until the next alert">&times;</button></div>
-      <a class="oa-go" href="${esc(marketSearch(a.id))}" data-read="${a.id}">${esc(a.text + a.margin)}</a>`;
+      <a class="oa-go" href="${esc(marketSearch(a.id))}" data-read="${a.id}">${esc(a.text)}</a>`;
     if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
   }
 
@@ -881,6 +885,7 @@
 #${BAR_ID} .oa-line { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
 #${BAR_ID} .oa-brand { font-weight: 700; font-size: 11px; color: var(--oa-accent); }
 #${BAR_ID} .oa-note { font-size: 12px; color: var(--oa-dim); flex: 1; }
+#${BAR_ID} .oa-margin { font-weight: 700; color: var(--oa-accent); }
 #${BAR_ID} .oa-x { background: none; border: 0; color: var(--oa-dim); font-size: 18px; line-height: 1; cursor: pointer; }
 #${BAR_ID} a.oa-go { display: flex; align-items: center; justify-content: center; box-sizing: border-box;
   width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--oa-accent);
