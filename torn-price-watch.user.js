@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.1
+// @version      2.31.2
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -404,8 +404,9 @@
   const onTradeMoney = () => location.pathname.includes("trade.php") && tradeHash().get("step") === "addmoney";
   const noteTrade = () => { if (onTradeMoney() && tradeHash().get("ID")) store.set("tradeId", tradeHash().get("ID")); };
   const digits = (s) => Number(String(s ?? "").replace(/\D/g, "")) || 0;
-  const cashOnHand = () => { const m = document.getElementById("user-money"); return m ? digits(m.dataset.money ?? m.textContent) : 0; };
-  const cashBtn = (cost) => { const need = cost - cashOnHand();
+  // null until Torn has drawn its sidebar: no 💵 then, rather than one on every row
+  const cashOnHand = () => { const m = document.getElementById("user-money"); return m ? digits(m.dataset.money ?? m.textContent) : null; };
+  const cashBtn = (cost) => { const cash = cashOnHand(), need = cost - (cash ?? cost);
     return need > 0 ? `<button class="o-icon o-cash" data-take="${need}" title="Withdraw ${money(need)} from your trade">💵</button>` : ""; };
   function takeCash(need) {
     const id = store.get("tradeId", "");
@@ -925,7 +926,12 @@
   const style = document.createElement("style");
   style.textContent = CSS;
   (document.head || document.documentElement).appendChild(style);
-  new MutationObserver(ensureLauncher).observe(document.documentElement, { childList: true, subtree: true });
+  // the panel can open before Torn draws the money in its sidebar: draw it again once the money is there
+  let cashSeen = false;
+  new MutationObserver(() => {
+    ensureLauncher();
+    if (!cashSeen && document.getElementById("user-money")) { cashSeen = true; if (open) render(); }
+  }).observe(document.documentElement, { childList: true, subtree: true });
   ensureLauncher();
   noteTrade();
   window.addEventListener("hashchange", noteTrade);
