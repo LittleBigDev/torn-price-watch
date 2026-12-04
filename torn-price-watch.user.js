@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.30.4
+// @version      2.31.0
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -397,6 +397,31 @@
   // Alert bar, styled like Torn Oracle's export alert: on top of the page content, every Torn tab, as long as
   // the alerted item has a listing under its max; the close button hides it until the next alert
   const BAR_ID = "price-watch-bar";
+  // ---------- ghost trade: 💵 takes back the cash an opportunity needs ----------
+  // The trade id is the last one opened on its money page. On that page, 💵 writes the new total (Torn wants the amount
+  // left in the trade, not the amount taken) and clicks Torn's own Change button; anywhere else it opens that page.
+  const tradeHash = () => new URLSearchParams(location.hash.slice(1));
+  const onTradeMoney = () => location.pathname.includes("trade.php") && tradeHash().get("step") === "addmoney";
+  const noteTrade = () => { if (onTradeMoney() && tradeHash().get("ID")) store.set("tradeId", tradeHash().get("ID")); };
+  const digits = (s) => Number(String(s ?? "").replace(/\D/g, "")) || 0;
+  const cashOnHand = () => { const m = document.getElementById("user-money"); return m ? digits(m.dataset.money ?? m.textContent) : 0; };
+  const cashBtn = (cost) => { const need = cost - cashOnHand();
+    return need > 0 ? `<button class="o-icon o-cash" data-take="${need}" title="Withdraw ${money(need)} from your trade">💵</button>` : ""; };
+  function takeCash(need) {
+    const id = store.get("tradeId", "");
+    if (!onTradeMoney() || tradeHash().get("ID") !== id) { location.href = id ? `/trade.php#step=addmoney&ID=${id}` : "/trade.php"; return; }
+    const input = document.querySelector("input.input-money"), submit = document.querySelector('input[type="submit"].torn-btn');
+    if (!input || !submit) { store.set("error", "Trade form not found"); render(); return; }
+    const left = String(Math.max(0, digits(input.value) - need));
+    for (const el of document.querySelectorAll('input.input-money, input[name="amount"]')) {
+      el.value = left;
+      el.setAttribute("data-money", left);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    submit.click();
+  }
+
   // the listings of one item, grouped: units, price range (several listings when it is a range), cost of buying them all (sep: before the cost)
   const groupText = (l, sep = " · ") => {
     const lo = Math.min(...l.map((x) => x.price)), hi = Math.max(...l.map((x) => x.price));
@@ -542,7 +567,7 @@
     }).join("");
     const alertRows = matches.slice(0, 5).map((a) => `<tr><td><a href="${esc(a.url)}">${a.src}</a>
         <span class="o-sub">${a.seller ? esc(a.seller) : "Item market"}</span></td>
-        <td class="num go">${money(a.price)}</td><td class="num">x${a.qty}</td></tr>`).join("");
+        <td class="num go">${money(a.price)}</td><td class="num">x${a.qty}</td><td>${cashBtn(a.price * a.qty)}</td></tr>`).join("");
     panel.innerHTML = `
       <div class="o-head"><span class="o-dot ${error ? "is-bad" : key && !paused ? "is-live" : "is-warn"}"></span>
         <span class="o-brand">Price Watch</span>
@@ -617,7 +642,7 @@
     const unread = new Set(store.get("unread", []));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
       return `<tr${l.some((x) => unread.has(x.key)) ? ' class="is-new"' : ""}><td><a href="${esc(marketSearch(o.id))}" data-read="${o.id}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
-        <span class="o-sub">${groupText(l, "<br>")}</span></td>
+        <span class="o-sub">${groupText(l, "<br>")} ${cashBtn(l.reduce((n, x) => n + x.price * x.qty, 0))}</span></td>
         <td class="num"><span title="${o.nowall ? "No wall: market value" : "Wall: the cheapest big stack in bazaars"}">${money(o.wall)}</span><span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (resale(x) - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
     const withWall = list.filter(([id]) => walls[id]?.wall), thin = list.filter(([id]) => walls[id] && !walls[id].wall);
@@ -657,7 +682,8 @@
     }
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
+    if (b.dataset.take) takeCash(Number(b.dataset.take));
+    else if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
     else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
     else if (b.dataset.mode && b.dataset.id === "add") {
       // no re-render: it would clear what is typed in the form
@@ -830,6 +856,7 @@
 #price-watch-panel button.o-btn:hover { border-color: var(--o-accent); color: var(--o-accent); }
 #price-watch-panel button.o-btn.is-primary { background: var(--o-accent); border-color: var(--o-accent); color: #fff; }
 #price-watch-panel button.o-icon { appearance: none; border: 0; background: transparent; color: var(--o-dim); padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+#price-watch-panel button.o-cash { padding: 0 2px; font-size: 12px; line-height: 1; }
 #price-watch-panel button.o-icon:hover { background: var(--o-bg-sunk); color: var(--o-accent); }
 #price-watch-panel button.o-link { appearance: none; border: 0; background: transparent; font: inherit; font-size: 11px; color: var(--o-accent); cursor: pointer; text-decoration: underline; }
 #price-watch-panel input[type=text], #price-watch-panel input[type=number], #price-watch-panel input[type=password], #price-watch-panel select {
@@ -899,6 +926,8 @@
   (document.head || document.documentElement).appendChild(style);
   new MutationObserver(ensureLauncher).observe(document.documentElement, { childList: true, subtree: true });
   ensureLauncher();
+  noteTrade();
+  window.addEventListener("hashchange", noteTrade);
   if (open) render();  // reopen the panel if it was open on the previous page
   document.addEventListener("click", (e) => e.target.closest?.(".o-risk")?.classList.toggle("is-shown"));
   setInterval(() => { poll(); paintBar(); }, TICK_MS);

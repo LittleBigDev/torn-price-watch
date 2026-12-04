@@ -32,6 +32,13 @@ The **Flipping** tab watches whole item categories (Drug, Plushie, Flower..., pi
 - Each device keeps a 7-day log of the opportunities it saw (gap, how long they stayed listed), of the walls (price and units at each refresh) and of the time it actually watched, per hour. It feeds the risk labels, and the best hours line at the bottom of the Flipping tab.
 - Only one Torn tab checks at a time. The script never buys anything: you do.
 
+## Cash from your trade
+
+If you keep your cash in a trade (a "ghost trade"), the 💵 button takes back what a purchase needs: at the end of each listing under your max (Watch) and next to the cost of each opportunity (Flipping). It asks for the cost minus the cash on you, and is hidden when the cash on you already covers it.
+
+- The trade used is the last one you opened on its money page (Trades, your trade, Add money). Open it once so the script knows it.
+- Away from that page, 💵 opens it. There, a second click on 💵 lowers the money in the trade by that amount and clicks Torn's own Change button.
+
 ## License
 
 MIT
