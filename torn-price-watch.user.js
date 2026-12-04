@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.0
+// @version      2.31.1
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -856,8 +856,9 @@
 #price-watch-panel button.o-btn:hover { border-color: var(--o-accent); color: var(--o-accent); }
 #price-watch-panel button.o-btn.is-primary { background: var(--o-accent); border-color: var(--o-accent); color: #fff; }
 #price-watch-panel button.o-icon { appearance: none; border: 0; background: transparent; color: var(--o-dim); padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-#price-watch-panel button.o-cash { padding: 0 2px; font-size: 12px; line-height: 1; }
 #price-watch-panel button.o-icon:hover { background: var(--o-bg-sunk); color: var(--o-accent); }
+#price-watch-panel button.o-cash { padding: 0 2px; font-size: 12px; line-height: 1; opacity: .7; transition: opacity .15s, transform .15s; }
+#price-watch-panel button.o-cash:hover { background: none; opacity: 1; transform: scale(1.25); }
 #price-watch-panel button.o-link { appearance: none; border: 0; background: transparent; font: inherit; font-size: 11px; color: var(--o-accent); cursor: pointer; text-decoration: underline; }
 #price-watch-panel input[type=text], #price-watch-panel input[type=number], #price-watch-panel input[type=password], #price-watch-panel select {
   font: inherit; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--o-line);
