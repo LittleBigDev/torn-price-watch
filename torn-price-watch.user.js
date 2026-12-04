@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.30.3
+// @version      2.30.4
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -889,7 +889,7 @@
 #${BAR_ID} .oa-x { background: none; border: 0; color: var(--oa-dim); font-size: 18px; line-height: 1; cursor: pointer; }
 #${BAR_ID} a.oa-go { display: flex; align-items: center; justify-content: center; box-sizing: border-box;
   width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--oa-accent);
-  background: var(--oa-accent); color: #fff; font-size: 15px; font-weight: 700; text-align: center;
+  background: var(--oa-accent); color: #171d24; /* the dark bar background: 9.1:1 on the dark accent, 4.5:1 on the light one (WCAG AA) */ font-size: 15px; font-weight: 700; text-align: center;
   text-decoration: none; }`;
 
   // ---------- start ----------
