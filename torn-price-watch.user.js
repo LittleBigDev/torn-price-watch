@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.2
+// @version      2.31.3
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -405,7 +405,15 @@
   const noteTrade = () => { if (onTradeMoney() && tradeHash().get("ID")) store.set("tradeId", tradeHash().get("ID")); };
   const digits = (s) => Number(String(s ?? "").replace(/\D/g, "")) || 0;
   // null until Torn has drawn its sidebar: no 💵 then, rather than one on every row
-  const cashOnHand = () => { const m = document.getElementById("user-money"); return m ? digits(m.dataset.money ?? m.textContent) : null; };
+  // after a take, the cash expected on you until the sidebar shows it: no 💵 to click again meanwhile
+  let expectedCash = null, lastCash;
+  const cashOnHand = () => {
+    const m = document.getElementById("user-money"), c = m ? digits(m.dataset.money ?? m.textContent) : null;
+    if (expectedCash != null && c != null && c >= expectedCash) expectedCash = null;
+    return expectedCash != null ? Math.max(c ?? 0, expectedCash) : c;
+  };
+  // the cash on you changed (sidebar drawn, take done, purchase made): redraw the 💵 buttons
+  const cashCheck = () => { const c = cashOnHand(); if (c !== lastCash) { lastCash = c; if (open) render(); } };
   const cashBtn = (cost) => { const cash = cashOnHand(), need = cost - (cash ?? cost);
     return need > 0 ? `<button class="o-icon o-cash" data-take="${need}" title="Withdraw ${money(need)} from your trade">💵</button>` : ""; };
   function takeCash(need) {
@@ -413,7 +421,7 @@
     if (!onTradeMoney() || tradeHash().get("ID") !== id) { location.href = id ? `/trade.php#step=addmoney&ID=${id}` : "/trade.php"; return; }
     const input = document.querySelector("input.input-money"), submit = document.querySelector('input[type="submit"].torn-btn');
     if (!input || !submit) { store.set("error", "Trade form not found"); render(); return; }
-    const left = String(Math.max(0, digits(input.value) - need));
+    const parked = digits(input.value), left = String(Math.max(0, parked - need));
     for (const el of document.querySelectorAll('input.input-money, input[name="amount"]')) {
       el.value = left;
       el.setAttribute("data-money", left);
@@ -421,6 +429,8 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
     }
     submit.click();
+    expectedCash = (cashOnHand() ?? 0) + Math.min(need, parked);
+    cashCheck();
   }
 
   // the listings of one item, grouped: units, price range (several listings when it is a range), cost of buying them all (sep: before the cost)
@@ -926,17 +936,12 @@
   const style = document.createElement("style");
   style.textContent = CSS;
   (document.head || document.documentElement).appendChild(style);
-  // the panel can open before Torn draws the money in its sidebar: draw it again once the money is there
-  let cashSeen = false;
-  new MutationObserver(() => {
-    ensureLauncher();
-    if (!cashSeen && document.getElementById("user-money")) { cashSeen = true; if (open) render(); }
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(() => { ensureLauncher(); cashCheck(); }).observe(document.documentElement, { childList: true, subtree: true });
   ensureLauncher();
   noteTrade();
   window.addEventListener("hashchange", noteTrade);
   if (open) render();  // reopen the panel if it was open on the previous page
   document.addEventListener("click", (e) => e.target.closest?.(".o-risk")?.classList.toggle("is-shown"));
-  setInterval(() => { poll(); paintBar(); }, TICK_MS);
+  setInterval(() => { poll(); paintBar(); cashCheck(); }, TICK_MS);
   poll();
 })();
