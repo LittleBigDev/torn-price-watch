@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.4
+// @version      2.31.5
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -364,7 +364,7 @@
     audio.resume();
     const t0 = audio.currentTime + 0.05;
     [523.25, 659.25, 783.99].forEach((hz, i) => {
-      const at = t0 + i * 0.18;
+      const at = t0 + i * 0.1;
       for (const [mult, vol] of [[1, 0.25], [2, 0.06]]) {
         const osc = audio.createOscillator(), gain = audio.createGain();
         osc.type = "sine";
