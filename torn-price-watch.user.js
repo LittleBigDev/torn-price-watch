@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.3
+// @version      2.31.4
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -352,6 +352,33 @@
     store.set("obs", obs);
   }
 
+  // Rising chime (C5 E5 G5), bell-like: sharp attack, slow decay, a faint octave on top.
+  // Browsers only allow sound after a click on the page, so the context is created and resumed on the first click.
+  let audio = null;
+  const unlockAudio = () => {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  };
+  document.addEventListener("pointerdown", unlockAudio, true);
+  function chime(force = false) {
+    if (!audio || !(force || store.get("sound", true))) return;
+    audio.resume();
+    const t0 = audio.currentTime + 0.05;
+    [523.25, 659.25, 783.99].forEach((hz, i) => {
+      const at = t0 + i * 0.18;
+      for (const [mult, vol] of [[1, 0.25], [2, 0.06]]) {
+        const osc = audio.createOscillator(), gain = audio.createGain();
+        osc.type = "sine";
+        osc.frequency.value = hz * mult;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(vol, at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(at);
+        osc.stop(at + 1.7);
+      }
+    });
+  }
+
   // New listings trigger the alert, but it always points to the best current listing of the items concerned
   function notify(fresh, matches) {
     if (!store.get("notify", true)) return;  // notifications paused: checks and the log go on
@@ -360,6 +387,7 @@
       try { GM_notification({ title: "Price Watch", text: a.text, onclick: () => window.open(marketSearch(a.id), "_blank") }); } catch {}
     }
     store.set("bar", ids);
+    chime();
   }
 
   // ---------- UI ----------
@@ -593,7 +621,10 @@
         <div class="o-sec"><h4>Check every</h4>
         <div class="o-acts"><select name="poll">${POLL_CHOICES.map((s) => `<option value="${s}"${s === pollSeconds() ? " selected" : ""}>${s < 60 ? s + " s" : s / 60 + " min"}</option>`).join("")}</select></div>
         <label class="o-check"><input type="checkbox" name="notify"${store.get("notify", true) ? " checked" : ""}> Enable notifications</label>
-        <p class="o-note">Unchecked: no alert bar and no browser notification. Checks and the flipping log go on.</p></div>
+        <p class="o-note">Unchecked: no alert bar and no browser notification. Checks and the flipping log go on.</p>
+        <div class="o-acts"><label class="o-check"><input type="checkbox" name="sound"${store.get("sound", true) ? " checked" : ""}> Alert sound</label>
+        <button type="button" class="o-btn" data-act="chime">Test</button></div>
+        <p class="o-note">Plays even in a background tab, once you have clicked anywhere on the Torn page since it loaded.</p></div>
         <div class="o-sec"><h4>Flipping</h4>
         <p class="o-note o-first">Watched categories</p>
         ${categoryBoxes()}
@@ -724,6 +755,7 @@
       render();
     } else if (b.dataset.act === "close") { open = false; store.set("open", false); render(); }
     else if (b.dataset.act === "check") poll(true);
+    else if (b.dataset.act === "chime") chime(true);
     else if (b.dataset.act === "pause") { store.set("paused", !store.get("paused", false)); render(); }
   }
 
@@ -775,6 +807,7 @@
       poll(true);
     } else if (t.name === "poll") store.set("pollSeconds", Number(t.value));
     else if (t.name === "notify") { store.set("notify", t.checked); paintBar(); }
+    else if (t.name === "sound") store.set("sound", t.checked);
     else if (t.name === "shown") { store.set("shown", Number(t.value)); render(); }
   }
 
