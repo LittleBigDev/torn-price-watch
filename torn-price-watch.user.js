@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.5
+// @version      2.31.6
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -683,7 +683,7 @@
       .sort((a, b) => flipMargin(b[0], f) - flipMargin(a[0], f));
     const unread = new Set(store.get("unread", []));
     const opps = groups.slice(0, 10).map((l) => { const o = l[0];
-      return `<tr${l.some((x) => unread.has(x.key)) ? ' class="is-new"' : ""}><td><a href="${esc(marketSearch(o.id))}" data-read="${o.id}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
+      return `<tr${l.some((x) => unread.has(x.key)) ? ' class="is-new"' : ""}><td><a href="${esc(l.length === 1 ? o.url : marketSearch(o.id))}" data-read="${o.id}">${esc(o.name)}</a> · ${riskOf(o, l.reduce((n, x) => n + x.qty, 0))}
         <span class="o-sub">${groupText(l, "<br>")} ${cashBtn(l.reduce((n, x) => n + x.price * x.qty, 0))}</span></td>
         <td class="num"><span title="${o.nowall ? "No wall: market value" : "Wall: the cheapest big stack in bazaars"}">${money(o.wall)}</span><span class="o-sub">${arrow(walls[o.id]?.trend)}</span></td>
         <td class="num go">${f.show === "pct" ? pctText(flipMargin(o, f)) : money(flipMargin(o, f))}<span class="o-sub">total ${money(l.reduce((n, x) => n + (resale(x) - x.price) * x.qty, 0))}</span></td></tr>`; }).join("");
