@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Price Watch
 // @namespace    https://github.com/LittleBigDev/torn-price-watch
-// @version      2.31.8
+// @version      2.32.0
 // @description  Alerts when a watched item is listed under your max price, on the item market or in a bazaar, and finds bazaar flips under the walls of whole categories.
 // @author       Workaround
 // @license      MIT
@@ -73,11 +73,13 @@
 
   // ---------- flipping: buy under a bazaar wall, resell just under it ----------
 
+  // ban: items left out of flipping (not searched, not listed, no alert), [{ id, name }]
+  const validBan = (b) => Array.isArray(b) && b.every((x) => Number.isInteger(x?.id) && typeof x.name === "string");
   // margin: minimum margin in % of the purchase price, against the reference resale (see resaleOf)
   const flipSettings = () => {
     const f = store.get("flip", {});
     return { cats: Array.isArray(f.cats) ? f.cats : [], margin: f.margin >= 0 ? f.margin : 5,
-      show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000 };
+      show: f.show === "pct" ? "pct" : "delta", min: f.min >= 0 ? f.min : 10000, ban: validBan(f.ban) ? f.ban : [] };
   };
   // Reference resale: $1 under the wall, never over the market value (a wall over it is a seller nobody follows);
   // the market value when there is no wall
@@ -90,7 +92,10 @@
   // margin per unit at the reference resale: in $, or in % of the purchase price
   const resale = (o) => o.ref;
   const flipMargin = (o, f) => (f.show === "pct" ? (resale(o) - o.price) / o.price : resale(o) - o.price);
-  const flipItems = (cats) => catalogItems().filter(([, , mv, type]) => mv > 0 && cats.includes(type));
+  const flipItems = (cats) => {
+    const ban = new Set(flipSettings().ban.map((b) => b.id));
+    return catalogItems().filter(([id, , mv, type]) => mv > 0 && cats.includes(type) && !ban.has(id));
+  };
 
   // Listings sorted by price. null = market too thin (no listing stands out from its neighbours).
   // ponytail: a big new listing far under the wall becomes the wall at the next refresh; it alerts before that
@@ -417,7 +422,8 @@
     if (POLL_CHOICES.includes(d.pollSeconds)) store.set("pollSeconds", d.pollSeconds);
     if (Array.isArray(d.flip?.cats) && d.flip.cats.every((c) => typeof c === "string")) {
       store.set("flip", { cats: d.flip.cats, show: d.flip.show === "pct" ? "pct" : "delta",
-        ...(d.flip.margin >= 0 ? { margin: Number(d.flip.margin) } : {}), ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}) });
+        ...(d.flip.margin >= 0 ? { margin: Number(d.flip.margin) } : {}), ...(d.flip.min >= 0 ? { min: Number(d.flip.min) } : {}),
+        ...(validBan(d.flip.ban) ? { ban: d.flip.ban.map((b) => ({ id: b.id, name: b.name })) } : {}) });
     }
     return "";
   }
@@ -632,6 +638,12 @@
         <div class="o-row" title="Resale $1 under the wall, never over the market value (the market value when there is no wall)"><span>Minimum margin (%)</span><input type="number" class="o-flipv" name="flipMargin" value="${flipSettings().margin}" step="any" min="0"></div>
         <div class="o-row" title="Smaller listings are ignored: they do not pay for the clicks"><span>Minimum gain per listing ($)</span><input type="number" class="o-flipv" name="flipMin" value="${flipSettings().min}" step="1000" min="0"></div>
         <div class="o-row"><span>Show the margin per unit in</span><span class="o-seg">${[["pct", "%", "Percent of the purchase price"], ["delta", "$", "Dollars"]].map(([k, label, tip]) => `<button type="button" class="${k === flipSettings().show ? "is-on" : ""}" data-fshow="${k}" title="${tip}">${label}</button>`).join("")}</span></div>
+        <p class="o-note">Banned items: left out of flipping</p>
+        <form class="o-acts" data-form="ban">
+          <input type="text" name="name" list="price-watch-items" placeholder="Item name" class="o-grow" required>
+          <button class="o-btn">Ban</button></form>
+        <datalist id="price-watch-items"></datalist>
+        ${flipSettings().ban.length ? `<div class="o-cats">${flipSettings().ban.map((b) => `<label>${esc(b.name)} <button type="button" class="o-icon" data-unban="${b.id}" title="Unban">✕</button></label>`).join("")}</div>` : ""}
         </div>
         <div class="o-sec"><h4>API key</h4>
         <form class="o-acts" data-form="key">
@@ -727,7 +739,12 @@
     if (!b) return;
     if (b.dataset.take) takeCash(Number(b.dataset.take));
     else if (b.dataset.tab) { tab = b.dataset.tab; store.set("tab", tab); shareMsg = ""; render(); }
-    else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
+    else if (b.dataset.unban) {
+      const f = flipSettings();
+      store.set("flip", { ...f, ban: f.ban.filter((x) => String(x.id) !== b.dataset.unban) });
+      render();
+      poll(true);
+    } else if (b.dataset.fshow) { store.set("flip", { ...flipSettings(), show: b.dataset.fshow }); render(); }
     else if (b.dataset.mode && b.dataset.id === "add") {
       // no re-render: it would clear what is typed in the form
       store.set("addMode", b.dataset.mode);
@@ -771,6 +788,19 @@
       return;
     }
     const name = String(data.get("name")).trim().toLowerCase(), value = Number(data.get("value")), mode = addMode();
+    if (f.dataset.form === "ban") {
+      try {
+        const hit = (await catalog()).find(([, n]) => n.toLowerCase() === name);
+        if (!hit) throw new Error(`unknown item "${data.get("name")}"`);
+        const fs = flipSettings();
+        store.set("flip", { ...fs, ban: [...fs.ban.filter((x) => x.id !== hit[0]), { id: hit[0], name: hit[1] }] });
+        store.set("error", "");
+        markRead(hit[0]);  // its current alert goes away
+        store.set("flips", store.get("flips", []).filter((x) => x.id !== hit[0]));
+      } catch (err) { store.set("error", String(err.message || err)); }
+      render();
+      return;
+    }
     try {
       if (!validValue(mode, value)) throw new Error("the price must be above 0");
       const hit = (await catalog()).find(([, n]) => n.toLowerCase() === name);
